@@ -7,7 +7,11 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 # Runtime dependencies of src/corvella. PySpark is provided by Databricks, so
 # it is only a dev dependency, for the generator's unit tests.
-dependencies = []
+dependencies = [
+    # Calendar arithmetic (last day of a month, adding months). Already
+    # installed on Databricks serverless, so a range rather than a pin.
+    "python-dateutil>=2.9,<3",
+]
 
 [dependency-groups]
 dev = [

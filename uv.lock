@@ -166,6 +166,9 @@ name = "corvella"
 version = "0.1.0"
 source = { editable = "." }
 default-groups = ["dbt", "dev"]
+dependencies = [
+    { name = "python-dateutil" },
+]
 
 [package.dev-dependencies]
 dbt = [
@@ -180,6 +183,7 @@ dev = [
 ]
 
 [package.metadata]
+requires-dist = [{ name = "python-dateutil", specifier = ">=2.9,<3" }]
 
 [package.metadata.requires-dev]
 dbt = [{ name = "dbt-databricks", specifier = "==1.13.0" }]
