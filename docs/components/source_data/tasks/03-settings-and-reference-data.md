@@ -1,6 +1,6 @@
 # Task 3: Settings and reference data
 
-**Status:** in progress · [Plan](../plan.md)
+**Status:** done · **PR:** [#29](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/29) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -125,4 +125,6 @@ The new seed row is also covered by the existing dbt tests: `accepted_values` on
 
 ## Result
 
-(Filled in when the task is merged.)
+- 21 pytest tests pass locally and in CI, with 100% line coverage of `run_settings.py` and `seed_reader.py`. Tests now name SRC-C.1 to SRC-C.4 and SRC-R.1.
+- `dbt build` in CI, on `corvella_dev`: `PASS=22`. `policy_thresholds` loaded 6 rows, and its tests pass with `dispute_window_days` among the accepted names.
+- Also in this PR: ruff's PEP 8 naming rules (`N`), and the naming convention in `CLAUDE.md`.
