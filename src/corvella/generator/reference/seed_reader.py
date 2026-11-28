@@ -118,6 +118,21 @@ class SeedReader:
         return int(value)
 
 
+def _group_rows_by_name(rows: list[_ThresholdRow]) -> dict[str, list[_ThresholdRow]]:
+    """Group threshold rows by threshold name, so a lookup reads only that threshold's rows.
+
+    Args:
+        rows: The seed's rows, in file order.
+
+    Returns:
+        The rows of each threshold, by name.
+    """
+    rows_by_name: dict[str, list[_ThresholdRow]] = {}
+    for row in rows:
+        rows_by_name.setdefault(row.name, []).append(row)
+    return rows_by_name
+
+
 def _read_threshold_rows(thresholds_path: Path) -> list[_ThresholdRow]:
     """Read and check every row of the `policy_thresholds` seed.
 
@@ -143,21 +158,6 @@ def _read_threshold_rows(thresholds_path: Path) -> list[_ThresholdRow]:
             _parse_threshold_row(row, f"{thresholds_path} line {line_number}")
             for line_number, row in enumerate(reader, start=2)
         ]
-
-
-def _group_rows_by_name(rows: list[_ThresholdRow]) -> dict[str, list[_ThresholdRow]]:
-    """Group threshold rows by threshold name, so a lookup reads only that threshold's rows.
-
-    Args:
-        rows: The seed's rows, in file order.
-
-    Returns:
-        The rows of each threshold, by name.
-    """
-    rows_by_name: dict[str, list[_ThresholdRow]] = {}
-    for row in rows:
-        rows_by_name.setdefault(row.name, []).append(row)
-    return rows_by_name
 
 
 def _parse_threshold_row(row: dict[str, str], location: str) -> _ThresholdRow:
