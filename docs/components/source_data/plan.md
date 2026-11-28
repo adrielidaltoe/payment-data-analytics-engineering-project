@@ -9,7 +9,7 @@ Each task is small enough to review on its own and has its own file in [tasks/](
 ```
 src/corvella/generator/
 ├── __main__.py              entry point: wires everything together (python -m corvella.generator)
-├── scenario.py              GenerationScenario (frozen), ScenarioBuilder, ScenarioPresets
+├── scenario.py              GenerationScenario (frozen), SaleMonth
 ├── orchestrator.py          GenerationRun: runs the business rules, then the source generators
 ├── core/
 │   ├── keyed_random.py      KeyedRandom: random values from a hash of (key, seed, salt)
@@ -50,7 +50,6 @@ tests/generator/
 
 | Pattern | Where |
 | --- | --- |
-| Builder, with a Director | `ScenarioBuilder` and `ScenarioPresets` (`full_history`, `test_run`) |
 | Template Method | `SourceGenerator.run()` fixes the four delivery steps; each source writes only its column selection |
 | Strategy | `ArrivalPolicy`, `DataQualityTrap` and `FileWriter`, passed into each source generator |
 | Factory | `SourceGeneratorFactory`, a registry that wires each source to its strategies |
@@ -65,11 +64,11 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 
 - [x] **[1. Seeds](tasks/01-seeds.md).** `reason_codes`, `merchant_categories` and `policy_thresholds` in `dbt/seeds/`, with a properties file giving the column types and tests. Done when `dbt seed` loads them in dev.
 - [x] **[2. Spark test setup](tasks/02-spark-test-setup.md).** PySpark as a dev dependency, Java in CI, and `tests/generator/conftest.py` with a local SparkSession. Done when a trivial Spark test passes locally and in CI.
-- [ ] **3. Scenario.** `scenario.py`: the frozen scenario, the builder with its cross-field checks, and the two presets. Done when tests cover every check in `build()`.
-- [ ] **4. Keyed random values.** `core/keyed_random.py`: uniform numbers, integers in a range and weighted choices, all derived from a hash of the record's key, the seed and a salt. Done when tests show the same inputs give the same values whatever the partitioning, and the shares are close to the weights.
-- [ ] **5. Identifiers.** `core/identifiers.py`: the ID prefixes, capture batch IDs and acquirer references with their check digit. Done when tests check each format and that IDs don't collide.
-- [ ] **6. Business calendar.** `core/calendar.py`: business days, US Eastern working hours, the ledger day, adding business days. Done when tests pass, including the daylight saving changes.
-- [ ] **7. Seed reader.** `reference/seed_reader.py`: loads the seeds and looks up a threshold valid on a date. Done when tests read the real seed files.
+- [ ] **3. Settings and reference data.** Where every value the generator uses comes from. The run settings (the full run and the test run: history window, scale and seed) are read from a config file. `reference/seed_reader.py` loads the seeds and looks up a threshold valid on a date, including a new `dispute_window_days` row (120) in `policy_thresholds`. Done when tests read the real config and seed files.
+- [ ] **4. Scenario.** `scenario.py`: the settings of a generator run (history window, scale, seed and dispute window), held in an object that can't be changed once created and that rejects wrong settings, such as a start date after the end date. It works out the day payments start and the months the generator runs one at a time. It reads no files: every setting is passed in. Task is considered complete when each check the scenario makes has a test for the invalid case.
+- [ ] **5. Keyed random values.** `core/keyed_random.py`: uniform numbers, integers in a range and weighted choices, all derived from a hash of the record's key, the seed and a salt. Done when tests show the same inputs give the same values whatever the partitioning, and the shares are close to the weights.
+- [ ] **6. Identifiers.** `core/identifiers.py`: the ID prefixes, capture batch IDs and acquirer references with their check digit. Done when tests check each format and that IDs don't collide.
+- [ ] **7. Business calendar.** `core/calendar.py`: business days, US Eastern working hours, the ledger day, adding business days. Done when tests pass, including the daylight saving changes.
 
 **Phase B: delivery**
 
