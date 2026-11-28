@@ -1,6 +1,7 @@
 """Shared fixtures for the generator tests."""
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from pyspark.sql import SparkSession
@@ -23,3 +24,9 @@ def spark() -> Iterator[SparkSession]:
     )
     yield session
     session.stop()
+
+
+@pytest.fixture(scope="session")
+def repository_root() -> Path:
+    """Return the repository's root folder, to read the real config and seed files."""
+    return Path(__file__).resolve().parents[2]

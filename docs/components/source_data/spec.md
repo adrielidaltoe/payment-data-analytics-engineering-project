@@ -19,7 +19,7 @@ These apply to every source unless its section says otherwise.
 | Topic | Rule |
 | --- | --- |
 | **SRC-C.1 History window** | 24 months, from 2024-11-01 to 2026-10-31 (parameters `start_date`, `end_date`). The end date is the simulated "today": nothing arrives after it. |
-| **SRC-C.2 Warm-up** | Payments start 120 days before the window (from 2024-07-04), so disputes received in the first months link to payments that exist. Warm-up files are released with the first backfill batch. |
+| **SRC-C.2 Warm-up** | Payments start 120 days before the window (from 2024-07-04; the `dispute_window_days` threshold), so disputes received in the first months link to payments that exist. Warm-up files are released with the first backfill batch. |
 | **SRC-C.3 Scale** | About 1% of Corvella Pay's volume (parameter `scale`, default 0.01) |
 | **SRC-C.4 Reproducibility** | A fixed `seed` (default 42). The same parameters always produce identical files. Random values are derived from a hash of the record's key and the seed, not from `rand()`, so the output doesn't depend on how Spark partitions the data. |
 | **SRC-C.5 Time zone** | All timestamps are UTC, written as ISO 8601 with a `Z` suffix (`2026-08-14T15:32:07Z`). Business days, business hours and the ledger day follow US Eastern time; their UTC values are stored. |
@@ -424,7 +424,7 @@ Deliberate defects, so the dbt tests and the matching logic have something to ca
 | --- | --- | --- |
 | `reason_codes` | network, reason_code, reason_category, description, valid_from, valid_to | About 10 codes per network across the five categories (`fraud`, `merchandise_not_received`, `not_as_described`, `subscription_cancelled`, `processing_error`) |
 | `merchant_categories` | mcc, description, segment | The MCCs the generator uses, about 5 per segment |
-| `policy_thresholds` | threshold_name, value, valid_from, valid_to | `watch_line` 0.0075, `network_merchant_limit` 0.0150, `acquirer_portfolio_line` 0.0050, `auto_accept_limit` 25.00, `dispute_fee` 15.00 |
+| `policy_thresholds` | threshold_name, value, valid_from, valid_to | `watch_line` 0.0075, `network_merchant_limit` 0.0150, `acquirer_portfolio_line` 0.0050, `auto_accept_limit` 25.00, `dispute_fee` 15.00, `dispute_window_days` 120 |
 
 ## Volumes
 
