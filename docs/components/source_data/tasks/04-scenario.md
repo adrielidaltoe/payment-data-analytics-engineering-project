@@ -131,6 +131,7 @@ The rule coverage command counts a rule as tested once any test names it. This t
 - **2026-11-28, no defaults; settings in a config file.** Keeping defaults in the dataclass and a config file would put the same values in two places. `GenerationScenario` has no defaults, and the full run and the test run are defined in a config file. The constants `FULL_HISTORY` and `TEST_RUN` were removed.
 - **2026-11-28, new order.** Reading the settings and the seeds (old task 7) becomes task 3, so it is settled where every value comes from before the scenario is finished; this task becomes task 4.
 - **2026-11-28, helper names start with a verb.** `_last_day_of_month` became `_get_last_day_of_month` and `_wrong_type_message` became `_build_wrong_type_message`; the date parameter is `date_in_month`, not `day`. This follows the naming convention in CLAUDE.md.
+- **2026-11-28, `python-dateutil` for month arithmetic.** `_get_last_day_of_month` uses `relativedelta(day=31)`. `python-dateutil` became a declared runtime dependency (it was only installed through other packages), with a range rather than a pin because Databricks serverless already provides it. It will also serve later date arithmetic, such as adding months.
 
 ## Result
 

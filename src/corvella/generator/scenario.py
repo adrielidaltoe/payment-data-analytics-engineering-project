@@ -9,6 +9,8 @@ that needs it.
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
+from dateutil.relativedelta import relativedelta
+
 
 def _get_last_day_of_month(date_in_month: date) -> date:
     """Return the last day of the month that `date_in_month` falls in.
@@ -19,8 +21,8 @@ def _get_last_day_of_month(date_in_month: date) -> date:
     Returns:
         The last day of that month.
     """
-    first_of_next_month = (date_in_month.replace(day=28) + timedelta(days=4)).replace(day=1)
-    return first_of_next_month - timedelta(days=1)
+    # day=31 moves to the 31st, or to the month's last day if it is shorter.
+    return date_in_month + relativedelta(day=31)
 
 
 def _build_wrong_type_message(setting_name: str, expected: str, value: object) -> str:
