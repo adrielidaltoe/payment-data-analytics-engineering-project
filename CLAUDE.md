@@ -37,6 +37,7 @@ designing anything:
 - Give variables meaningful names, never single letters. The one exception is the alias `F` in `import pyspark.sql.functions as F`.
 - Add type annotations to all function and method parameters and return values.
 - Write a docstring for every module, class, method and function, saying what it does and, where useful, its arguments, return value and errors raised.
+- Follow the standard convention to name methods/functions and classes.
 
 ## Coding principles
 
