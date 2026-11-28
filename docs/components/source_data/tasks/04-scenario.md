@@ -1,6 +1,6 @@
-# Task 3: Scenario
+# Task 4: Scenario
 
-**Status:** code written; the task is renumbered 4 once the new task 3 (settings and reference data) is planned · [Plan](../plan.md)
+**Status:** in progress · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -13,7 +13,7 @@ Before it creates any data, the generator needs a few settings:
 
 Almost every later task needs some of these. Instead of each task taking its own copies and checking them, this task puts them in one object that is checked once, when it is created. The entry point (task 29) creates it and passes it to the parts that need it.
 
-The scenario reads no files. The values above come from outside it: the run settings from a config file and the dispute window from the `policy_thresholds` seed (read by the settings and reference data task).
+The scenario reads no files. The values above come from outside it: the run settings from a config file and the dispute window from the `policy_thresholds` seed (both read in [task 3](03-settings-and-reference-data.md)).
 
 It also works out two values the rest of the generator depends on:
 
@@ -77,7 +77,8 @@ GenerationScenario(..., scale=5)  # ValueError: scale must be above 0 and at mos
 
 **Not in this task:**
 
-- Reading the settings from the config file and the dispute window from the seed, and creating the scenario from them: the settings and reference data task.
+- Reading the settings from the config file and the dispute window from the seed: task 3.
+- Creating the scenario from those values: the entry point, task 29.
 - Where files and tables are written (catalog, paths): the entry point, task 29.
 
 ## How it will be built
@@ -97,10 +98,10 @@ The rule coverage command counts a rule as tested once any test names it. This t
 
 | Rule | Covered here | Covered later |
 | --- | --- | --- |
-| SRC-C.1 History window | The sale months end at `end_date` | The 2024-11-01 to 2026-10-31 values: the config file (settings task). Nothing arrives after `end_date`: tasks 9 and 30 |
-| SRC-C.2 Warm-up | `payments_start` and the first sale month | The 120 days: the seed (settings task). Payments generated from that day: task 15 |
-| SRC-C.3 Scale | Not tested here; only its range is checked | The 0.01 value: the config file. Volumes multiplied by it: tasks 12 and 15, checked in task 31 |
-| SRC-C.4 Reproducibility | Not tested here; only its type and sign are checked | The 42 value: the config file. Same seed gives identical files: keyed random and task 30 |
+| SRC-C.1 History window | The sale months end at `end_date` | The 2024-11-01 to 2026-10-31 values in the config file: task 3. Nothing arrives after `end_date`: tasks 9 and 30 |
+| SRC-C.2 Warm-up | `payments_start` and the first sale month | The 120 days in the seed: task 3. Payments generated from that day: task 15 |
+| SRC-C.3 Scale | Not tested here; only its range is checked | The 0.01 value in the config file: task 3. Volumes multiplied by it: tasks 12 and 15, checked in task 31 |
+| SRC-C.4 Reproducibility | Not tested here; only its type and sign are checked | The 42 value in the config file: task 3. Same seed gives identical files: tasks 5 and 30 |
 
 ## Tests
 
@@ -129,6 +130,7 @@ The rule coverage command counts a rule as tested once any test names it. This t
 - **2026-11-28, dispute window from the seed, not the code.** The 120 days was a hardcoded constant. It becomes the setting `dispute_window_days`, whose value is a new row in the `policy_thresholds` seed, so the generator and dbt share it.
 - **2026-11-28, no defaults; settings in a config file.** Keeping defaults in the dataclass and a config file would put the same values in two places. `GenerationScenario` has no defaults, and the full run and the test run are defined in a config file. The constants `FULL_HISTORY` and `TEST_RUN` were removed.
 - **2026-11-28, new order.** Reading the settings and the seeds (old task 7) becomes task 3, so it is settled where every value comes from before the scenario is finished; this task becomes task 4.
+- **2026-11-28, helper names start with a verb.** `_last_day_of_month` became `_get_last_day_of_month` and `_wrong_type_message` became `_build_wrong_type_message`; the date parameter is `date_in_month`, not `day`. This follows the naming convention in CLAUDE.md.
 
 ## Result
 

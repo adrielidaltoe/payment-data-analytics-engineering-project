@@ -10,20 +10,20 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 
-def _last_day_of_month(day: date) -> date:
-    """Return the last day of the month that `day` falls in.
+def _get_last_day_of_month(date_in_month: date) -> date:
+    """Return the last day of the month that `date_in_month` falls in.
 
     Args:
-        day: Any day of the month.
+        date_in_month: Any date of the month.
 
     Returns:
         The last day of that month.
     """
-    first_of_next_month = (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+    first_of_next_month = (date_in_month.replace(day=28) + timedelta(days=4)).replace(day=1)
     return first_of_next_month - timedelta(days=1)
 
 
-def _wrong_type_message(setting_name: str, expected: str, value: object) -> str:
+def _build_wrong_type_message(setting_name: str, expected: str, value: object) -> str:
     """Build the error message for a setting of the wrong type.
 
     Args:
@@ -99,13 +99,13 @@ class GenerationScenario:
         for setting_name in ("start_date", "end_date"):
             value = getattr(self, setting_name)
             if not isinstance(value, date) or isinstance(value, datetime):
-                raise TypeError(_wrong_type_message(setting_name, "a date", value))
+                raise TypeError(_build_wrong_type_message(setting_name, "a date", value))
         if isinstance(self.scale, bool) or not isinstance(self.scale, int | float):
-            raise TypeError(_wrong_type_message("scale", "a number", self.scale))
+            raise TypeError(_build_wrong_type_message("scale", "a number", self.scale))
         for setting_name in ("seed", "dispute_window_days"):
             value = getattr(self, setting_name)
             if isinstance(value, bool) or not isinstance(value, int):
-                raise TypeError(_wrong_type_message(setting_name, "a whole number", value))
+                raise TypeError(_build_wrong_type_message(setting_name, "a whole number", value))
 
     def _check_values(self) -> None:
         """Check that the settings make sense together.
@@ -121,7 +121,7 @@ class GenerationScenario:
             )
         if self.start_date.day != 1:
             raise ValueError(f"start_date {self.start_date} must be the 1st of a month")
-        if self.end_date != _last_day_of_month(self.end_date):
+        if self.end_date != _get_last_day_of_month(self.end_date):
             raise ValueError(f"end_date {self.end_date} must be the last day of a month")
         if not 0 < self.scale <= 1:
             raise ValueError(f"scale must be above 0 and at most 1, got {self.scale}")
@@ -147,7 +147,7 @@ class GenerationScenario:
         months: list[SaleMonth] = []
         first_day = self.payments_start
         while first_day <= self.end_date:
-            last_day = _last_day_of_month(first_day)
+            last_day = _get_last_day_of_month(first_day)
             months.append(SaleMonth(first_day=first_day, last_day=last_day))
             first_day = last_day + timedelta(days=1)
         return months
