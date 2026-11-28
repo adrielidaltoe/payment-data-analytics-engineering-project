@@ -1,6 +1,6 @@
 # Task 4: Scenario
 
-**Status:** in progress · [Plan](../plan.md)
+**Status:** done · **PR:** [#30](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/30) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -135,4 +135,6 @@ The rule coverage command counts a rule as tested once any test names it. This t
 
 ## Result
 
-(Filled in when the task is merged.)
+- 20 pytest tests in `test_scenario.py` pass locally and in CI (41 in the suite), with 100% line coverage of `scenario.py`. They name SRC-C.1 and SRC-C.2; SRC-C.3 and SRC-C.4 are named by task 3's tests of the config file.
+- Ruff passes, including the PEP 8 naming rules. No dbt changes, so CI only validated the bundle.
+- `python-dateutil` is now a declared runtime dependency.
