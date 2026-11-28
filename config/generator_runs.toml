@@ -1,0 +1,16 @@
+# Settings of the source data generator's runs, one section per run.
+# The dispute window is not here: it comes from the policy_thresholds seed.
+
+# The real run: the spec's 24-month window at 1% of Corvella Pay's volume.
+[full_history]
+start_date = 2024-11-01
+end_date = 2026-10-31
+scale = 0.01
+seed = 42
+
+# A short run for tests: two months at a smaller scale, so tests finish quickly.
+[test_run]
+start_date = 2026-09-01
+end_date = 2026-10-31
+scale = 0.001
+seed = 42

@@ -117,12 +117,13 @@ seeds:
         description: >
           watch_line, network_merchant_limit and acquirer_portfolio_line are
           dispute rates (0.0075 is 0.75%); auto_accept_limit and dispute_fee
-          are US dollar amounts.
+          are US dollar amounts; dispute_window_days is the number of days
+          after a sale during which a dispute can open.
         data_tests:
           - not_null:
               description: "SRC-R.1: every row names its threshold."
           - accepted_values:
-              description: "SRC-R.1: only the five thresholds in the spec exist."
+              description: "SRC-R.1: only the six thresholds in the spec exist."
               arguments:
                 values:
                   - watch_line
@@ -130,10 +131,11 @@ seeds:
                   - acquirer_portfolio_line
                   - auto_accept_limit
                   - dispute_fee
+                  - dispute_window_days
       - name: value
         description: >
           The threshold value. Four decimal places, because the same column
-          holds rates; dollar amounts use only two.
+          holds rates; dollar amounts use only two, and days none.
         data_tests:
           - not_null:
               description: "SRC-R.1: every threshold has a value."

@@ -9,6 +9,7 @@ Each task is small enough to review on its own and has its own file in [tasks/](
 ```
 src/corvella/generator/
 ├── __main__.py              entry point: wires everything together (python -m corvella.generator)
+├── run_settings.py          read_run_settings: a run's settings from config/generator_runs.toml
 ├── scenario.py              GenerationScenario (frozen), SaleMonth
 ├── orchestrator.py          GenerationRun: runs the business rules, then the source generators
 ├── core/
@@ -16,7 +17,7 @@ src/corvella/generator/
 │   ├── identifiers.py       IdFactory: prefixed IDs, capture batch IDs, acquirer references
 │   └── calendar.py          BusinessCalendar: business days, US Eastern hours, ledger day
 ├── reference/
-│   └── seed_reader.py       SeedReader: reads the dbt seeds in dbt/seeds/
+│   └── seed_reader.py       SeedReader: thresholds valid on a date, from the dbt seeds in dbt/seeds/
 ├── business_rules/          what happens in the business; nothing here is written as a file
 │   ├── merchants.py         merchant population, version timeline, drift, closures
 │   ├── payments.py          payment volume, authorization, capture, void, expiry, settlement
@@ -64,7 +65,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 
 - [x] **[1. Seeds](tasks/01-seeds.md).** `reason_codes`, `merchant_categories` and `policy_thresholds` in `dbt/seeds/`, with a properties file giving the column types and tests. Done when `dbt seed` loads them in dev.
 - [x] **[2. Spark test setup](tasks/02-spark-test-setup.md).** PySpark as a dev dependency, Java in CI, and `tests/generator/conftest.py` with a local SparkSession. Done when a trivial Spark test passes locally and in CI.
-- [ ] **3. Settings and reference data.** Where every value the generator uses comes from. The run settings (the full run and the test run: history window, scale and seed) are read from a config file. `reference/seed_reader.py` loads the seeds and looks up a threshold valid on a date, including a new `dispute_window_days` row (120) in `policy_thresholds`. Done when tests read the real config and seed files.
+- [ ] **[3. Settings and reference data](tasks/03-settings-and-reference-data.md).** Where every value the generator uses comes from. The run settings (the full run and the test run: history window, scale and seed) are read from a config file. `reference/seed_reader.py` loads the seeds and looks up a threshold valid on a date, including a new `dispute_window_days` row (120) in `policy_thresholds`. Done when tests read the real config and seed files.
 - [ ] **4. Scenario.** `scenario.py`: the settings of a generator run (history window, scale, seed and dispute window), held in an object that can't be changed once created and that rejects wrong settings, such as a start date after the end date. It works out the day payments start and the months the generator runs one at a time. It reads no files: every setting is passed in. Task is considered complete when each check the scenario makes has a test for the invalid case.
 - [ ] **5. Keyed random values.** `core/keyed_random.py`: uniform numbers, integers in a range and weighted choices, all derived from a hash of the record's key, the seed and a salt. Done when tests show the same inputs give the same values whatever the partitioning, and the shares are close to the weights.
 - [ ] **6. Identifiers.** `core/identifiers.py`: the ID prefixes, capture batch IDs and acquirer references with their check digit. Done when tests check each format and that IDs don't collide.
@@ -79,7 +80,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 
 **Phase C: business rules and sources**
 
-- [ ] **12. Merchant population.** `business_rules/merchants.py`: about 1,150 merchants, segments and MCCs from the seed, onboarding dates over the window.
+- [ ] **12. Merchant population.** `business_rules/merchants.py`: about 1,150 merchants, segments and MCCs from the seed (read by a new `SeedReader` method for `merchant_categories`), onboarding dates over the window.
 - [ ] **13. Merchant timeline.** Tier, reserve and status changes, 2% backdated changes, the drifting merchants (picked and scheduled as in [Behaviors the generator must build in](spec.md#behaviors-the-generator-must-build-in)), Risk's late reaction and closures. Risk's reaction follows each merchant's planned drift, not the disputes actually generated, so merchants don't depend on disputes.
 - [ ] **14. Merchants source (Source 9).** Daily change extract, 05:00 UTC the next day.
 - [ ] **15. Payment volume and authorizations.** `business_rules/payments.py`: payments per merchant per day (growth, weekly pattern, season), card data, amounts, approvals, declines and risk engine blocks.
@@ -90,7 +91,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 - [ ] **20. Early alerts.** `business_rules/alerts.py`: alerts on sales 1 to 60 days old, the refunds they trigger (`reason = dispute_alert`), and which expired alerts later become chargebacks.
 - [ ] **21. Gateway refunds and early alerts sources (Sources 4 and 7).**
 - [ ] **22. Settlement source (Source 5).** Sale and refund lines, plus the adjustment trap and the late file trap.
-- [ ] **23. Disputed sales.** `business_rules/disputes.py`: dispute probability (segment, tier, merchant factor, drift, portfolio trend), timing, amount and reason codes, plus the chargebacks that follow expired alerts and the unmatched acquirer reference trap.
+- [ ] **23. Disputed sales.** `business_rules/disputes.py`: dispute probability (segment, tier, merchant factor, drift, portfolio trend), timing, amount and reason codes (read by a new `SeedReader` method for `reason_codes`), plus the chargebacks that follow expired alerts and the unmatched acquirer reference trap.
 - [ ] **24. First round outcomes and case timing.** Auto-accepted, accepted, expired (with where they stall) and fought, with the win rates by reason category.
 - [ ] **25. Pre-arbitration and arbitration.**
 - [ ] **26. Dispute notifications source (Source 6).** Network batches on business days, with the duplicate trap.
