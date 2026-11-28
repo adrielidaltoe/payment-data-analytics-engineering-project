@@ -35,18 +35,21 @@ TOML has real dates, so `start_date` is read as a `date`, not as text. Python re
 
 **A new seed row**, `dispute_window_days,120,2020-01-01,` in `dbt/seeds/policy_thresholds.csv`. `_seeds.yml` and the spec's seed table list it with the other five.
 
-**`SeedReader`** in `src/corvella/generator/reference/seed_reader.py`. It is created with the seeds folder (`dbt/seeds/`) and reads the CSV files there.
+**`SeedReader`** in `src/corvella/generator/reference/seed_reader.py`. It is created with the seeds folder (`dbt/seeds/`). It reads and checks the seed once, when it is created, so a broken file stops the run at its start; lookups then read from memory, from the rows grouped by threshold name.
 
-- **`threshold(name, on_date)`** → `Decimal`: the value of a `policy_thresholds` row valid on that date (from `valid_from`, up to but not including `valid_to`; an empty `valid_to` means it still applies).
-- **`whole_number_threshold(name, on_date)`** → `int`: the same value as a whole number, for thresholds counted in days. The seed stores every value with four decimals (`120.0000`), so it needs converting.
+- **`get_threshold_value(name, on_date)`** → `Decimal`: the value of a `policy_thresholds` row valid on that date (from `valid_from`, up to but not including `valid_to`; an empty `valid_to` means it still applies).
+- **`get_threshold_value_as_whole_number(name, on_date)`** → `int`: the same value as a whole number, for thresholds counted in days. The seed stores every value with four decimals (`120.0000`), so it needs converting.
 
-They raise:
+When it is created, it raises:
+
+- `KeyError`, naming the missing columns, when the seed file doesn't have the expected columns;
+- `ValueError`, naming the file, the line, the column and the value, when a value is not a number or a date is not written as `YYYY-MM-DD`.
+
+The lookups raise:
 
 - `KeyError`, naming the threshold and the ones that exist, when the name is not in the seed;
 - `ValueError`, naming the threshold and the date, when no row is valid on that date or more than one is;
-- `ValueError`, naming the threshold and the value, when `whole_number_threshold` finds a value that is not whole (such as `120.5`);
-- `KeyError`, naming the missing columns, when the seed file doesn't have the expected columns;
-- `ValueError`, naming the file, the line, the column and the value, when a value is not a number or a date is not written as `YYYY-MM-DD`.
+- `ValueError`, naming the threshold and the value, when `get_threshold_value_as_whole_number` finds a value that is not whole (such as `120.5`).
 
 How the entry point (task 29) will use the two readers to create a scenario:
 
@@ -55,7 +58,9 @@ settings = read_run_settings(Path("config/generator_runs.toml"), "full_history")
 seeds = SeedReader(Path("dbt/seeds"))
 scenario = GenerationScenario(
     **settings,
-    dispute_window_days=seeds.whole_number_threshold("dispute_window_days", settings["start_date"]),
+    dispute_window_days=seeds.get_threshold_value_as_whole_number(
+        "dispute_window_days", settings["start_date"]
+    ),
 )
 ```
 
@@ -94,15 +99,15 @@ No Spark needed. Each error test checks the exception type and that the message 
 
 | Test | Cases | Rules |
 | --- | --- | --- |
-| `test_threshold_reads_real_seed` | the real seed: `auto_accept_limit` on 2024-11-01 is 25.00 | SRC-R.1 |
-| `test_whole_number_threshold_dispute_window_is_120_days` | the real seed: `dispute_window_days` on 2024-11-01 is 120, as an `int` | SRC-R.1, SRC-C.2 |
-| `test_threshold_uses_row_valid_on_date` | two rows for one threshold: a date in each range; the day `valid_to` falls on uses the newer row | — |
-| `test_threshold_unknown_name_raises_error` | `"refund_limit"` | — |
-| `test_threshold_no_row_valid_on_date_raises_error` | a date before the first `valid_from` | — |
-| `test_threshold_overlapping_rows_raises_error` | two rows valid on the same date | — |
-| `test_whole_number_threshold_not_whole_raises_error` | 120.5 | — |
-| `test_read_missing_columns_raises_error` | a seed file without `valid_to` | — |
-| `test_read_malformed_value_raises_error` | value `0.0075%`; empty value; `NaN`; `valid_from` written `2020/01/01` | — |
+| `test_get_threshold_value_reads_real_seed` | the real seed: `auto_accept_limit` on 2024-11-01 is 25.00 | SRC-R.1 |
+| `test_get_threshold_value_as_whole_number_dispute_window_is_120_days` | the real seed: `dispute_window_days` on 2024-11-01 is 120, as an `int` | SRC-R.1, SRC-C.2 |
+| `test_get_threshold_value_uses_row_valid_on_date` | two rows for one threshold: a date in each range; the day `valid_to` falls on uses the newer row | — |
+| `test_get_threshold_value_unknown_name_raises_error` | `"refund_limit"` | — |
+| `test_get_threshold_value_no_row_valid_on_date_raises_error` | a date before the first `valid_from` | — |
+| `test_get_threshold_value_overlapping_rows_raises_error` | two rows valid on the same date | — |
+| `test_get_threshold_value_as_whole_number_not_whole_raises_error` | 120.5 | — |
+| `test_create_missing_columns_raises_error` | a seed file without `valid_to` | — |
+| `test_create_malformed_value_raises_error` | value `0.0075%`; empty value; `NaN`; `valid_from` written `2020/01/01` | — |
 
 The new seed row is also covered by the existing dbt tests: `accepted_values` on `threshold_name` (updated to six names) and the unique name and date pair.
 
@@ -114,6 +119,8 @@ The new seed row is also covered by the existing dbt tests: `accepted_values` on
 - **2026-11-28, the entry point creates the scenario** from the two readers (task 29), so `scenario.py` doesn't depend on any file reading. The test setup in task 30 does the same with `test_run`.
 - **2026-11-28, the dispute window is looked up on the run's `start_date`.**
 - **2026-11-28, clear errors for malformed input files.** Found in the code review: a value that isn't a number failed with `decimal.InvalidOperation: [<class 'decimal.ConversionSyntax'>]`, naming nothing, and a config entry that isn't a section failed with an unrelated `dict` error. Both now raise errors naming what is wrong.
+- **2026-11-28, method names start with a verb.** `threshold` became `get_threshold_value` and `whole_number_threshold` became `get_threshold_value_as_whole_number`; `is_valid_on` takes `on_date`, not `day`.
+- **2026-11-28, check every row, once, when the reader is created.** Filtering by name first would leave a broken row of another threshold unnoticed until a later lookup, or forever, while `dbt seed` would reject the same file. Reading on creation also stops a run with a broken file at its start, and lookups no longer re-read the file, which matters if a seed ever grows large.
 - **2026-11-28, read the seed file, not the Unity Catalog table.** Reading `silver.policy_thresholds` would make the generator, which stands in for the source systems before bronze, depend on a table the pipeline builds after it: `dbt seed` would have to run first in every environment, and local tests would need Databricks. Both the generator and dbt read the same CSV in Git, as SRC-R.1 says, and the folder is passed in, so it can move without code changes.
 
 ## Result

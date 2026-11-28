@@ -31,54 +31,61 @@ class _ThresholdRow:
     valid_from: date
     valid_to: date | None
 
-    def is_valid_on(self, day: date) -> bool:
-        """Tell whether the row applies on `day`.
+    def is_valid_on(self, on_date: date) -> bool:
+        """Tell whether the row applies on `on_date`.
 
         A row applies from `valid_from`, up to but not including `valid_to`.
 
         Args:
-            day: The day to check.
+            on_date: The date to check.
 
         Returns:
-            True if the row's value applies on that day.
+            True if the row's value applies on that date.
         """
-        return self.valid_from <= day and (self.valid_to is None or day < self.valid_to)
+        return self.valid_from <= on_date and (self.valid_to is None or on_date < self.valid_to)
 
 
 class SeedReader:
-    """Reads values from the dbt seed files in one folder."""
+    """Reads values from the dbt seed files in one folder.
+
+    Each seed is read and checked once, when the reader is created, so a broken
+    file stops the run at its start. Lookups then read from memory.
+    """
 
     def __init__(self, seeds_folder: Path) -> None:
-        """Create a reader of the seeds in `seeds_folder`.
+        """Read and check the seeds in `seeds_folder`.
 
         Args:
             seeds_folder: Folder holding the seed CSV files, such as `dbt/seeds`.
-        """
-        self._seeds_folder = seeds_folder
 
-    def threshold(self, name: str, on_date: date) -> Decimal:
+        Raises:
+            KeyError: If a seed file lacks any of its expected columns.
+            ValueError: If a value is not a number or a date is not `YYYY-MM-DD`.
+        """
+        self._threshold_rows_by_name = _group_rows_by_name(
+            _read_threshold_rows(seeds_folder / THRESHOLDS_FILE_NAME)
+        )
+
+    def get_threshold_value(self, name: str, on_date: date) -> Decimal:
         """Return the value of a threshold that applies on a date.
 
         Args:
             name: Name of the threshold, such as `auto_accept_limit`.
-            on_date: The day the value must apply on.
+            on_date: The date the value must apply on.
 
         Returns:
             The value from the one row of that threshold valid on `on_date`.
 
         Raises:
-            KeyError: If the seed has no threshold called `name`, or the seed
-                file lacks expected columns.
+            KeyError: If the seed has no threshold called `name`.
             ValueError: If no row, or more than one, is valid on `on_date`.
         """
-        rows = self._read_thresholds()
-        rows_of_threshold = [row for row in rows if row.name == name]
-        if not rows_of_threshold:
-            known_names = sorted({row.name for row in rows})
+        if name not in self._threshold_rows_by_name:
             raise KeyError(
                 f"threshold {name!r} is not in {THRESHOLDS_FILE_NAME}; its thresholds are "
-                f"{known_names}"
+                f"{sorted(self._threshold_rows_by_name)}"
             )
+        rows_of_threshold = self._threshold_rows_by_name[name]
         valid_rows = [row for row in rows_of_threshold if row.is_valid_on(on_date)]
         if not valid_rows:
             raise ValueError(f"no row of threshold {name!r} is valid on {on_date}")
@@ -88,7 +95,7 @@ class SeedReader:
             )
         return valid_rows[0].value
 
-    def whole_number_threshold(self, name: str, on_date: date) -> int:
+    def get_threshold_value_as_whole_number(self, name: str, on_date: date) -> int:
         """Return a threshold counted in whole units, such as days, as an `int`.
 
         The seed stores every value with four decimals (`120.0000`), so this
@@ -96,43 +103,61 @@ class SeedReader:
 
         Args:
             name: Name of the threshold, such as `dispute_window_days`.
-            on_date: The day the value must apply on.
+            on_date: The date the value must apply on.
 
         Returns:
             The threshold's value as a whole number.
 
         Raises:
-            KeyError: As `threshold`.
-            ValueError: As `threshold`, or if the value is not a whole number.
+            KeyError: As `get_threshold_value`.
+            ValueError: As `get_threshold_value`, or if the value is not a whole number.
         """
-        value = self.threshold(name, on_date)
+        value = self.get_threshold_value(name, on_date)
         if value != value.to_integral_value():
             raise ValueError(f"threshold {name!r} must be a whole number, got {value}")
         return int(value)
 
-    def _read_thresholds(self) -> list[_ThresholdRow]:
-        """Read every row of the `policy_thresholds` seed.
 
-        Returns:
-            The rows with their values as `Decimal` and their dates as `date`.
+def _read_threshold_rows(thresholds_path: Path) -> list[_ThresholdRow]:
+    """Read and check every row of the `policy_thresholds` seed.
 
-        Raises:
-            KeyError: If the file lacks any of the expected columns.
-            ValueError: If a value is not a number or a date is not `YYYY-MM-DD`.
-        """
-        thresholds_path = self._seeds_folder / THRESHOLDS_FILE_NAME
-        with thresholds_path.open(newline="", encoding="utf-8") as thresholds_file:
-            reader = csv.DictReader(thresholds_file)
-            missing_columns = [
-                column for column in THRESHOLD_COLUMNS if column not in (reader.fieldnames or [])
-            ]
-            if missing_columns:
-                raise KeyError(f"{thresholds_path} is missing the columns {missing_columns}")
-            # Line 1 is the header, so the first row is on line 2.
-            return [
-                _parse_threshold_row(row, f"{thresholds_path} line {line_number}")
-                for line_number, row in enumerate(reader, start=2)
-            ]
+    Args:
+        thresholds_path: Path of the seed's CSV file.
+
+    Returns:
+        The rows with their values as `Decimal` and their dates as `date`.
+
+    Raises:
+        KeyError: If the file lacks any of the expected columns.
+        ValueError: If a value is not a number or a date is not `YYYY-MM-DD`.
+    """
+    with thresholds_path.open(newline="", encoding="utf-8") as thresholds_file:
+        reader = csv.DictReader(thresholds_file)
+        missing_columns = [
+            column for column in THRESHOLD_COLUMNS if column not in (reader.fieldnames or [])
+        ]
+        if missing_columns:
+            raise KeyError(f"{thresholds_path} is missing the columns {missing_columns}")
+        # Line 1 is the header, so the first row is on line 2.
+        return [
+            _parse_threshold_row(row, f"{thresholds_path} line {line_number}")
+            for line_number, row in enumerate(reader, start=2)
+        ]
+
+
+def _group_rows_by_name(rows: list[_ThresholdRow]) -> dict[str, list[_ThresholdRow]]:
+    """Group threshold rows by threshold name, so a lookup reads only that threshold's rows.
+
+    Args:
+        rows: The seed's rows, in file order.
+
+    Returns:
+        The rows of each threshold, by name.
+    """
+    rows_by_name: dict[str, list[_ThresholdRow]] = {}
+    for row in rows:
+        rows_by_name.setdefault(row.name, []).append(row)
+    return rows_by_name
 
 
 def _parse_threshold_row(row: dict[str, str], location: str) -> _ThresholdRow:
