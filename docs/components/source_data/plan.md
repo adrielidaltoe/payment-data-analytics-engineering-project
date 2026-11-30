@@ -4,6 +4,92 @@ How the PySpark generator that writes the source data is built, and the tasks to
 
 Each task is small enough to review on its own and has its own file in [tasks/](tasks), created when the task starts. Before any code is written, the file gets the task spec (the rule IDs it covers, the classes and functions with their inputs and outputs, and the tests with the cases each covers) and waits for approval. While the task runs, the file records the decisions made; at the end, its result and PR. Tick a task in the list below when it is merged.
 
+## How it fits together
+
+The diagram follows one generator run from its inputs to the source files. Each box names the task that builds it, so it also shows which tasks build on which. Solid arrows are data flowing; dotted arrows are a part being used by another. Task 2 (the Spark test setup) is not drawn: every task's tests run on it.
+
+```mermaid
+flowchart TD
+    %% Left column: inputs, then Phase A, then Phase C (business rules, then sources).
+    subgraph inputs["Inputs"]
+        config[/"config/generator_runs.toml"/]
+        seeds[/"1 · dbt seeds<br/>reason codes, merchant categories,<br/>policy thresholds"/]
+    end
+
+    subgraph foundations["Phase A: foundations"]
+        settings["3 · read_run_settings, SeedReader"]
+        scenario["4 · GenerationScenario<br/>window, scale, seed, sale months"]
+        core["5 · KeyedRandom<br/>6 · IdFactory<br/>7 · BusinessCalendar"]
+    end
+
+    subgraph rules["Phase C: business rules (business_rules/)"]
+        merchants["12–13 · merchants<br/>once, for the whole window"]
+        subgraph by_sale_month["one sale month at a time"]
+            payments["15–16 · payments"]
+            refunds["19 · refunds"]
+            alerts["20 · early alerts"]
+            disputes["23–25 · disputes"]
+        end
+        balances["28 · balances<br/>once, after the last month"]
+    end
+
+    tables[("landing.generator_*<br/>one Delta table per entity")]
+
+    subgraph sources["Phase C: sources (sources/), one arrival month at a time"]
+        source_list["14 · merchants (S9)<br/>17 · authorizations (S1)<br/>18 · captures, voids (S2, S3)<br/>21 · refunds, early alerts (S4, S7)<br/>22 · settlement (S5)<br/>26 · dispute notifications (S6)<br/>27 · case actions (S8)<br/>28 · merchant balances (S10)"]
+    end
+
+    files[("source_history<br/>JSON Lines and CSV files<br/>in arrival_date= folders")]
+
+    %% Right column: Phase B next to Phase A, Phase D under Phase B.
+    subgraph delivery["Phase B: delivery"]
+        writers["8 · file writers"]
+        arrival["9 · arrival policies"]
+        traps["10 · data quality traps"]
+        base["11 · SourceGenerator + factory<br/>select → arrival → traps → write"]
+    end
+
+    subgraph running["Phase D: running it"]
+        job["31 · generator job (Asset Bundle)"]
+        orchestrator["29 · orchestrator + entry point<br/>1: business rules, by sale month<br/>2: sources, by arrival month"]
+        acceptance["30 · acceptance tests"]
+    end
+
+    config --> settings
+    seeds --> settings
+    settings --> scenario
+    scenario --> merchants
+    merchants --> payments
+    payments --> refunds
+    payments --> alerts
+    alerts -- "alert refunds" --> refunds
+    payments --> disputes
+    alerts -- "expired alerts" --> disputes
+    merchants & payments & refunds & disputes --> balances
+    merchants & payments & refunds & alerts & disputes & balances --> tables
+    tables --> source_list
+    source_list --> files
+
+    core -.-> rules
+    settings -. "seed values" .-> rules
+    writers & arrival & traps -.-> base
+    base -.-> source_list
+
+    job -. runs .-> orchestrator
+    acceptance -. checks .-> files
+
+    %% Invisible links that only place the boxes: Phase B on the row of Phase A,
+    %% Phase D under Phase B. The spacer is an empty node beside the inputs, so the
+    %% links don't stretch the inputs box; its link to settings holds it on the top row.
+    spacer[" "]
+    style spacer fill:none,stroke:none
+    spacer ~~~ settings
+    spacer ~~~ writers & arrival & traps
+    base ~~~ job
+    job ~~~ acceptance
+    orchestrator ~~~ acceptance
+```
+
 ## Code layout
 
 ```
