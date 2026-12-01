@@ -27,8 +27,12 @@ def read_run_settings(config_path: Path, run_name: str) -> dict[str, object]:
     with config_path.open("rb") as config_file:
         runs = tomllib.load(config_file)
     if run_name not in runs:
-        raise KeyError(f"run {run_name!r} is not in {config_path}; its runs are {sorted(runs)}")
+        raise KeyError(
+            f"run {run_name!r} is not in {config_path}; its runs are {sorted(runs)}"
+        )
     run_settings = runs[run_name]
     if not isinstance(run_settings, dict):
-        raise KeyError(f"{run_name!r} in {config_path} is a single setting, not a run section")
+        raise KeyError(
+            f"{run_name!r} in {config_path} is a single setting, not a run section"
+        )
     return dict(run_settings)

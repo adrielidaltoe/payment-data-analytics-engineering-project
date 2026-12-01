@@ -36,8 +36,10 @@ class TestGenerationScenario:
     def test_payments_start_is_dispute_window_before_window(
         self, start_date: date, dispute_window_days: int, expected_payments_start: date
     ) -> None:
-        """SRC-C.2: payments start the dispute window's days before the window's first day."""
-        scenario = create_scenario(start_date=start_date, dispute_window_days=dispute_window_days)
+        """SRC-C.2: payments start one dispute window before the window's first day."""
+        scenario = create_scenario(
+            start_date=start_date, dispute_window_days=dispute_window_days
+        )
 
         assert scenario.payments_start == expected_payments_start
 
@@ -51,18 +53,26 @@ class TestGenerationScenario:
     def test_create_start_not_before_end_raises_error(
         self, start_date: date, end_date: date
     ) -> None:
-        with pytest.raises(ValueError, match=f"start_date {start_date} must be before end_date"):
+        with pytest.raises(
+            ValueError, match=f"start_date {start_date} must be before end_date"
+        ):
             create_scenario(start_date=start_date, end_date=end_date)
 
     def test_create_window_not_whole_months_raises_error(self) -> None:
-        with pytest.raises(ValueError, match="start_date 2024-11-02 must be the 1st of a month"):
+        with pytest.raises(
+            ValueError, match="start_date 2024-11-02 must be the 1st of a month"
+        ):
             create_scenario(start_date=date(2024, 11, 2))
-        with pytest.raises(ValueError, match="end_date 2026-10-30 must be the last day of a month"):
+        with pytest.raises(
+            ValueError, match="end_date 2026-10-30 must be the last day of a month"
+        ):
             create_scenario(end_date=date(2026, 10, 30))
 
     @pytest.mark.parametrize("scale", [0, -0.01, 1.5])
     def test_create_scale_out_of_range_raises_error(self, scale: float) -> None:
-        with pytest.raises(ValueError, match=f"scale must be above 0 and at most 1, got {scale}"):
+        with pytest.raises(
+            ValueError, match=f"scale must be above 0 and at most 1, got {scale}"
+        ):
             create_scenario(scale=scale)
 
     def test_create_negative_seed_raises_error(self) -> None:
@@ -74,7 +84,8 @@ class TestGenerationScenario:
         self, dispute_window_days: int
     ) -> None:
         with pytest.raises(
-            ValueError, match=f"dispute_window_days must be above 0, got {dispute_window_days}"
+            ValueError,
+            match=f"dispute_window_days must be above 0, got {dispute_window_days}",
         ):
             create_scenario(dispute_window_days=dispute_window_days)
 
@@ -110,16 +121,20 @@ class TestGenerationScenario:
             scenario.seed = 7
 
     def test_sale_months_start_at_payments_start(self) -> None:
-        """SRC-C.2: the first sale month starts on the day payments start, not on the 1st."""
+        """SRC-C.2: the first sale month starts the day payments start, not on the 1st."""
         months = create_scenario().sale_months()
 
-        assert months[0] == SaleMonth(first_day=date(2024, 7, 4), last_day=date(2024, 7, 31))
+        assert months[0] == SaleMonth(
+            first_day=date(2024, 7, 4), last_day=date(2024, 7, 31)
+        )
 
     def test_sale_months_end_at_end_date(self) -> None:
-        """SRC-C.1: the sale months cover the window up to end_date, with no gaps or overlaps."""
+        """SRC-C.1: the sale months cover the window to end_date, no gaps or overlaps."""
         months = create_scenario().sale_months()
 
-        assert months[-1] == SaleMonth(first_day=date(2026, 10, 1), last_day=date(2026, 10, 31))
+        assert months[-1] == SaleMonth(
+            first_day=date(2026, 10, 1), last_day=date(2026, 10, 31)
+        )
         assert len(months) == 28
         for previous, following in pairwise(months):
             assert following.first_day == previous.last_day + timedelta(days=1)

@@ -19,7 +19,7 @@ ColumnNames = str | Sequence[str]
 """A key: one column name, or a list of column names."""
 
 _HASH_BITS = 53
-"""Bits of the hash kept: exactly what a `double` holds, so a scaled value stays below 1."""
+"""Bits of the hash kept: all a `double` holds exactly, so scaled values stay below 1."""
 
 _HASH_MASK = (1 << _HASH_BITS) - 1
 _HASH_RANGE = float(1 << _HASH_BITS)
@@ -34,7 +34,8 @@ class RandomValueGenerator:
 
     Example:
         random_values = RandomValueGenerator(scenario)
-        payments.withColumn("refund_draw", random_values.draw_uniform("payment_id", "refund"))
+        refund_draw = random_values.draw_uniform("payment_id", "refund")
+        payments.withColumn("refund_draw", refund_draw)
     """
 
     def __init__(self, scenario: GenerationScenario) -> None:
@@ -96,14 +97,18 @@ class RandomValueGenerator:
                 `low` or `high` is not a whole number.
         """
         if not (_is_whole_number(low) and _is_whole_number(high)):
-            raise TypeError(f"low and high must be whole numbers, got low={low!r}, high={high!r}")
+            raise TypeError(
+                f"low and high must be whole numbers, got low={low!r}, high={high!r}"
+            )
         if low > high:
             raise ValueError(f"low must be at most high, got low={low}, high={high}")
         value_count = high - low + 1
         # Whole numbers only, so rounding can never fall outside the range.
         return self._draw_hash_bits(key, salt) % F.lit(value_count) + F.lit(low)
 
-    def choose_weighted(self, key: ColumnNames, salt: str, weights: Mapping[str, float]) -> Column:
+    def choose_weighted(
+        self, key: ColumnNames, salt: str, weights: Mapping[str, float]
+    ) -> Column:
         """Pick one of the keys of `weights`, in proportion to its weight.
 
         The choices are sorted first, so the order `weights` is written in
@@ -129,16 +134,18 @@ class RandomValueGenerator:
         sorted_choices = sorted(weights)
         total_weight = sum(weights.values())
         upper_shares = list(
-            itertools.accumulate(weights[choice] / total_weight for choice in sorted_choices)
+            itertools.accumulate(
+                weights[choice] / total_weight for choice in sorted_choices
+            )
         )
         # The last choice takes everything left over, so every row gets a choice.
         picked_choice = F.lit(sorted_choices[-1])
         for choice, upper_share in reversed(
             list(zip(sorted_choices[:-1], upper_shares, strict=False))
         ):
-            picked_choice = F.when(unit_value < F.lit(upper_share), F.lit(choice)).otherwise(
-                picked_choice
-            )
+            picked_choice = F.when(
+                unit_value < F.lit(upper_share), F.lit(choice)
+            ).otherwise(picked_choice)
         if len(sorted_choices) > 1:
             return picked_choice
         # A single choice still goes through the hash, so a null key stops the job.
@@ -179,8 +186,12 @@ class RandomValueGenerator:
         hash_bits = hash_value.bitwiseAND(F.lit(_HASH_MASK))
         checked_bits = hash_bits
         for column_name in reversed(key_columns):
-            error = F.raise_error(F.lit(f"key column {column_name} is null for salt {salt!r}"))
-            checked_bits = F.when(F.col(column_name).isNull(), error).otherwise(checked_bits)
+            error = F.raise_error(
+                F.lit(f"key column {column_name} is null for salt {salt!r}")
+            )
+            checked_bits = F.when(F.col(column_name).isNull(), error).otherwise(
+                checked_bits
+            )
         return checked_bits
 
 

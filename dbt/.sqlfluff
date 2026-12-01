@@ -5,7 +5,7 @@
 [sqlfluff]
 dialect = databricks
 templater = jinja
-max_line_length = 100
+max_line_length = 90
 
 [sqlfluff:templater:jinja]
 # Stand-ins for ref(), source(), config(), var() and is_incremental().

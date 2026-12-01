@@ -6,7 +6,10 @@ import pytest
 from pyspark.errors.exceptions.captured import SparkRuntimeException
 from pyspark.sql import Column, DataFrame, SparkSession
 
-from corvella.generator.core.random_value_generator import ColumnNames, RandomValueGenerator
+from corvella.generator.core.random_value_generator import (
+    ColumnNames,
+    RandomValueGenerator,
+)
 from corvella.generator.scenario import GenerationScenario
 
 PAYMENT_COUNT = 10_000
@@ -16,14 +19,20 @@ DrawMaker = Callable[[RandomValueGenerator, ColumnNames, str], Column]
 
 DRAW_MAKERS: dict[str, DrawMaker] = {
     "draw_uniform": lambda generator, key, salt: generator.draw_uniform(key, salt),
-    "draw_integer": lambda generator, key, salt: generator.draw_integer(key, salt, low=1, high=30),
+    "draw_integer": lambda generator, key, salt: generator.draw_integer(
+        key, salt, low=1, high=30
+    ),
     "choose_weighted": lambda generator, key, salt: generator.choose_weighted(
         key, salt, {"51": 50, "05": 30, "91": 20}
     ),
 }
 """One draw per method, for the tests that run on each method."""
 
-MIN_DIFFERENT_SHARES = {"draw_uniform": 0.99, "draw_integer": 0.90, "choose_weighted": 0.40}
+MIN_DIFFERENT_SHARES = {
+    "draw_uniform": 0.99,
+    "draw_integer": 0.90,
+    "choose_weighted": 0.40,
+}
 """Share of values that must differ when the seed or salt changes. Methods with few
 possible values repeat a value by chance more often: 1 in 30 integers, about 4 in 10
 for the 50/30/20 choices."""
@@ -50,11 +59,15 @@ def generator() -> RandomValueGenerator:
 def payments(spark: SparkSession) -> DataFrame:
     """Return a table of 10,000 payment IDs, from pay_00000 to pay_09999."""
     return spark.range(PAYMENT_COUNT).select(
-        F.concat(F.lit("pay_"), F.lpad(F.col("id").cast("string"), 5, "0")).alias("payment_id")
+        F.concat(F.lit("pay_"), F.lpad(F.col("id").cast("string"), 5, "0")).alias(
+            "payment_id"
+        )
     )
 
 
-def collect_values(table: DataFrame, key_column: str, draw: Column) -> dict[object, object]:
+def collect_values(
+    table: DataFrame, key_column: str, draw: Column
+) -> dict[object, object]:
     """Compute `draw` on `table` and return the value of each row, by its key column."""
     return {row[0]: row[1] for row in table.select(key_column, draw).collect()}
 
@@ -86,14 +99,22 @@ class TestRandomValueGenerator:
     ) -> None:
         """SRC-C.4: a two-column key gives the same values in 1 and 8 partitions."""
         merchant_days = spark.range(PAYMENT_COUNT).select(
-            F.concat(F.lit("mer_"), (F.col("id") % 100).cast("string")).alias("merchant_id"),
-            F.date_add(F.lit(date(2025, 1, 1)), (F.col("id") / 100).cast("int")).alias("on_date"),
+            F.concat(F.lit("mer_"), (F.col("id") % 100).cast("string")).alias(
+                "merchant_id"
+            ),
+            F.date_add(F.lit(date(2025, 1, 1)), (F.col("id") / 100).cast("int")).alias(
+                "on_date"
+            ),
             F.col("id").alias("row_id"),
         )
         two_column_draw = generator.draw_uniform(["merchant_id", "on_date"], "volume")
 
-        values_in_one = collect_values(merchant_days.repartition(1), "row_id", two_column_draw)
-        values_in_eight = collect_values(merchant_days.repartition(8), "row_id", two_column_draw)
+        values_in_one = collect_values(
+            merchant_days.repartition(1), "row_id", two_column_draw
+        )
+        values_in_eight = collect_values(
+            merchant_days.repartition(8), "row_id", two_column_draw
+        )
         merchant_values = collect_values(
             merchant_days, "row_id", generator.draw_uniform("merchant_id", "volume")
         )
@@ -142,11 +163,17 @@ class TestRandomValueGenerator:
 
     @pytest.mark.parametrize(("low", "high"), [(0.0, 1.0), (10.0, 90.0)])
     def test_draw_uniform_stays_in_range_and_spreads_evenly(
-        self, generator: RandomValueGenerator, payments: DataFrame, low: float, high: float
+        self,
+        generator: RandomValueGenerator,
+        payments: DataFrame,
+        low: float,
+        high: float,
     ) -> None:
         values = list(
             collect_values(
-                payments, "payment_id", generator.draw_uniform("payment_id", "share", low, high)
+                payments,
+                "payment_id",
+                generator.draw_uniform("payment_id", "share", low, high),
             ).values()
         )
 
@@ -154,7 +181,9 @@ class TestRandomValueGenerator:
         tenth_width = (high - low) / 10
         for tenth in range(10):
             tenth_low = low + tenth * tenth_width
-            tenth_count = sum(tenth_low <= value < tenth_low + tenth_width for value in values)
+            tenth_count = sum(
+                tenth_low <= value < tenth_low + tenth_width for value in values
+            )
             assert tenth_count / PAYMENT_COUNT == pytest.approx(0.10, abs=0.01)
 
     def test_draw_integer_covers_every_value_in_range(
@@ -162,7 +191,9 @@ class TestRandomValueGenerator:
     ) -> None:
         values = list(
             collect_values(
-                payments, "payment_id", generator.draw_integer("payment_id", "delay", 1, 30)
+                payments,
+                "payment_id",
+                generator.draw_integer("payment_id", "delay", 1, 30),
             ).values()
         )
 
@@ -178,13 +209,17 @@ class TestRandomValueGenerator:
 
         values = list(
             collect_values(
-                payments, "payment_id", generator.choose_weighted("payment_id", "outcome", weights)
+                payments,
+                "payment_id",
+                generator.choose_weighted("payment_id", "outcome", weights),
             ).values()
         )
 
         assert None not in values
         for choice, weight in weights.items():
-            assert values.count(choice) / PAYMENT_COUNT == pytest.approx(weight / 100, abs=0.02)
+            assert values.count(choice) / PAYMENT_COUNT == pytest.approx(
+                weight / 100, abs=0.02
+            )
 
     def test_choose_weighted_weight_order_does_not_change_picks(
         self, generator: RandomValueGenerator, payments: DataFrame
@@ -193,10 +228,14 @@ class TestRandomValueGenerator:
         other_order = {"91": 20, "51": 50, "05": 30}
 
         written_order_values = collect_values(
-            payments, "payment_id", generator.choose_weighted("payment_id", "reason", written_order)
+            payments,
+            "payment_id",
+            generator.choose_weighted("payment_id", "reason", written_order),
         )
         other_order_values = collect_values(
-            payments, "payment_id", generator.choose_weighted("payment_id", "reason", other_order)
+            payments,
+            "payment_id",
+            generator.choose_weighted("payment_id", "reason", other_order),
         )
 
         assert written_order_values == other_order_values
@@ -205,7 +244,9 @@ class TestRandomValueGenerator:
     def test_draw_null_key_raises_error(
         self, spark: SparkSession, generator: RandomValueGenerator, method_name: str
     ) -> None:
-        payments_with_null = spark.createDataFrame([("pay_00001",), (None,)], "payment_id string")
+        payments_with_null = spark.createDataFrame(
+            [("pay_00001",), (None,)], "payment_id string"
+        )
         draw = DRAW_MAKERS[method_name](generator, "payment_id", "refund")
 
         with pytest.raises(
@@ -219,7 +260,12 @@ class TestRandomValueGenerator:
         [
             ([], "refund", ValueError, r"key must name at least one column, got \[\]"),
             ([7], "refund", TypeError, "key column names must be strings, got 7"),
-            (7, "refund", TypeError, "key must be a column name or a list of them, got 7"),
+            (
+                7,
+                "refund",
+                TypeError,
+                "key must be a column name or a list of them, got 7",
+            ),
             ("payment_id", 7, TypeError, "salt must be a string, got 7"),
             ("payment_id", "", ValueError, "salt must not be empty"),
         ],
@@ -246,7 +292,11 @@ class TestRandomValueGenerator:
         ],
     )
     def test_draw_uniform_low_or_high_not_finite_raises_error(
-        self, generator: RandomValueGenerator, low: float, high: float, expected_message: str
+        self,
+        generator: RandomValueGenerator,
+        low: float,
+        high: float,
+        expected_message: str,
     ) -> None:
         with pytest.raises(ValueError, match=expected_message):
             generator.draw_uniform("payment_id", "share", low, high)
@@ -255,7 +305,9 @@ class TestRandomValueGenerator:
     def test_draw_uniform_low_not_below_high_raises_error(
         self, generator: RandomValueGenerator, low: float, high: float
     ) -> None:
-        with pytest.raises(ValueError, match=f"low must be below high, got low={low}, high={high}"):
+        with pytest.raises(
+            ValueError, match=f"low must be below high, got low={low}, high={high}"
+        ):
             generator.draw_uniform("payment_id", "share", low, high)
 
     @pytest.mark.parametrize(
@@ -267,7 +319,11 @@ class TestRandomValueGenerator:
         ],
     )
     def test_draw_integer_low_or_high_not_whole_number_raises_error(
-        self, generator: RandomValueGenerator, low: object, high: object, expected_message: str
+        self,
+        generator: RandomValueGenerator,
+        low: object,
+        high: object,
+        expected_message: str,
     ) -> None:
         with pytest.raises(TypeError, match=expected_message):
             generator.draw_integer("payment_id", "delay", low, high)
@@ -275,7 +331,9 @@ class TestRandomValueGenerator:
     def test_draw_integer_low_above_high_raises_error(
         self, generator: RandomValueGenerator
     ) -> None:
-        with pytest.raises(ValueError, match="low must be at most high, got low=31, high=30"):
+        with pytest.raises(
+            ValueError, match="low must be at most high, got low=31, high=30"
+        ):
             generator.draw_integer("payment_id", "delay", 31, 30)
 
     @pytest.mark.parametrize(
@@ -284,12 +342,21 @@ class TestRandomValueGenerator:
             ({}, r"weights must have at least one choice, got \{\}"),
             ({"51": 50, "05": 0}, "every weight must be above 0, got '05': 0"),
             ({"51": 50, "05": -1}, "every weight must be above 0, got '05': -1"),
-            ({"51": 50, "05": float("nan")}, "every weight must be finite, got '05': nan"),
-            ({"51": 50, "05": float("inf")}, "every weight must be finite, got '05': inf"),
+            (
+                {"51": 50, "05": float("nan")},
+                "every weight must be finite, got '05': nan",
+            ),
+            (
+                {"51": 50, "05": float("inf")},
+                "every weight must be finite, got '05': inf",
+            ),
         ],
     )
     def test_choose_weighted_invalid_weights_raises_error(
-        self, generator: RandomValueGenerator, weights: dict[str, float], expected_message: str
+        self,
+        generator: RandomValueGenerator,
+        weights: dict[str, float],
+        expected_message: str,
     ) -> None:
         with pytest.raises(ValueError, match=expected_message):
             generator.choose_weighted("payment_id", "reason", weights)
@@ -313,7 +380,9 @@ class TestRandomValueGenerator:
     ) -> None:
         values = set(
             collect_values(
-                payments, "payment_id", generator.choose_weighted("payment_id", "reason", {"51": 1})
+                payments,
+                "payment_id",
+                generator.choose_weighted("payment_id", "reason", {"51": 1}),
             ).values()
         )
 
@@ -322,7 +391,9 @@ class TestRandomValueGenerator:
     def test_choose_weighted_single_choice_null_key_raises_error(
         self, spark: SparkSession, generator: RandomValueGenerator
     ) -> None:
-        payments_with_null = spark.createDataFrame([("pay_00001",), (None,)], "payment_id string")
+        payments_with_null = spark.createDataFrame(
+            [("pay_00001",), (None,)], "payment_id string"
+        )
         draw = generator.choose_weighted("payment_id", "reason", {"51": 1})
 
         with pytest.raises(
