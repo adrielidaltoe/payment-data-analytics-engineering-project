@@ -1,6 +1,6 @@
 # Task 6: Identifiers
 
-**Status:** task spec approved, in progress · [Plan](../plan.md)
+**Status:** done · **PR:** [#34](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/34) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -201,4 +201,7 @@ Each error test checks the exception type and that the message names the wrong v
 
 ## Result
 
-(Filled in when the task is merged.)
+- 52 pytest tests in `test_identifiers.py` pass locally and in CI (146 in the suite), with 100% line coverage of `identifiers.py`. They name SRC-C.12, SRC-L.1, SRC-5.3 and SRC-C.4; checking that every ID column of the generated history is unique is left to task 30.
+- The codes and check digits equal plain-Python versions of the formulas, and a million sequence numbers of one month plus the next month's give no duplicate ID.
+- The spec's acquirer reference example is corrected (`…671`), and SRC-L.1 and SRC-C.12 describe the check digit and the code alphabet.
+- Ruff passes. No dbt changes, so CI only validated the bundle.
