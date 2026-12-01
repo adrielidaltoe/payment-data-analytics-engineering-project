@@ -1,6 +1,6 @@
 # Task 7: Business calendar
 
-**Status:** task spec approved, in progress · [Plan](../plan.md)
+**Status:** done · **PR:** [#35](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/35) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -145,4 +145,6 @@ Each error test checks the exception type and that the message names the wrong v
 
 ## Result
 
-(Filled in when the task is merged.)
+- 59 pytest tests in `test_calendar.py` pass locally and in CI (205 in the suite), with 100% line coverage of `calendar.py`. They name SRC-C.5, SRC-C.6, SRC-8.10 and SRC-5.2.
+- Both daylight saving changes of 2026 are tested, and `add_business_days` equals a day-by-day count in plain Python for every start day over three weeks and every count from 0 to 22.
+- Ruff passes. No dbt changes, so CI only validated the bundle.
