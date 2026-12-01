@@ -36,12 +36,14 @@ def _build_wrong_type_message(setting_name: str, expected: str, value: object) -
     Returns:
         A message naming the setting, the expected type and the value received.
     """
-    return f"{setting_name} must be {expected}, got {value!r} of type {type(value).__name__}"
+    return (
+        f"{setting_name} must be {expected}, got {value!r} of type {type(value).__name__}"
+    )
 
 
 @dataclass(frozen=True)
 class SaleMonth:
-    """One month the business rules generate: the payments made from `first_day` to `last_day`.
+    """One month the business rules generate: the payments from `first_day` to `last_day`.
 
     Attributes:
         first_day: First day of the month, or the day payments start for the first month.
@@ -107,7 +109,9 @@ class GenerationScenario:
         for setting_name in ("seed", "dispute_window_days"):
             value = getattr(self, setting_name)
             if isinstance(value, bool) or not isinstance(value, int):
-                raise TypeError(_build_wrong_type_message(setting_name, "a whole number", value))
+                raise TypeError(
+                    _build_wrong_type_message(setting_name, "a whole number", value)
+                )
 
     def _check_values(self) -> None:
         """Check that the settings make sense together.
@@ -130,7 +134,9 @@ class GenerationScenario:
         if self.seed < 0:
             raise ValueError(f"seed must be 0 or more, got {self.seed}")
         if self.dispute_window_days <= 0:
-            raise ValueError(f"dispute_window_days must be above 0, got {self.dispute_window_days}")
+            raise ValueError(
+                f"dispute_window_days must be above 0, got {self.dispute_window_days}"
+            )
 
     @property
     def payments_start(self) -> date:

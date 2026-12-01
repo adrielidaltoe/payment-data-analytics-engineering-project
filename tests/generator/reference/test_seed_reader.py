@@ -23,18 +23,20 @@ def real_seeds(repository_root: Path) -> SeedReader:
 
 
 class TestSeedReader:
-    """Tests of SeedReader: the checks on the seed file when it is created, and lookups by date."""
+    """Tests of SeedReader: its checks of the seed file, and lookups by date."""
 
     def test_get_threshold_value_reads_real_seed(self, real_seeds: SeedReader) -> None:
         """SRC-R.1: the generator reads the thresholds from the same seed file as dbt."""
-        auto_accept_limit = real_seeds.get_threshold_value("auto_accept_limit", date(2024, 11, 1))
+        auto_accept_limit = real_seeds.get_threshold_value(
+            "auto_accept_limit", date(2024, 11, 1)
+        )
 
         assert auto_accept_limit == Decimal("25.00")
 
     def test_get_threshold_value_as_whole_number_dispute_window_is_120_days(
         self, real_seeds: SeedReader
     ) -> None:
-        """SRC-R.1, SRC-C.2: the dispute window in the seed is 120 days, read as a whole number."""
+        """SRC-R.1, SRC-C.2: the seed's dispute window is 120 days, as a whole number."""
         dispute_window_days = real_seeds.get_threshold_value_as_whole_number(
             "dispute_window_days", date(2024, 11, 1)
         )
@@ -66,10 +68,14 @@ class TestSeedReader:
         write_thresholds_seed(tmp_path, "watch_line,0.0075,2020-01-01,")
         seeds = SeedReader(tmp_path)
 
-        with pytest.raises(KeyError, match="threshold 'refund_limit' is not in .*'watch_line'"):
+        with pytest.raises(
+            KeyError, match="threshold 'refund_limit' is not in .*'watch_line'"
+        ):
             seeds.get_threshold_value("refund_limit", date(2024, 11, 1))
 
-    def test_get_threshold_value_no_row_valid_on_date_raises_error(self, tmp_path: Path) -> None:
+    def test_get_threshold_value_no_row_valid_on_date_raises_error(
+        self, tmp_path: Path
+    ) -> None:
         write_thresholds_seed(tmp_path, "watch_line,0.0075,2020-01-01,")
         seeds = SeedReader(tmp_path)
 
@@ -78,7 +84,9 @@ class TestSeedReader:
         ):
             seeds.get_threshold_value("watch_line", date(2019, 12, 31))
 
-    def test_get_threshold_value_overlapping_rows_raises_error(self, tmp_path: Path) -> None:
+    def test_get_threshold_value_overlapping_rows_raises_error(
+        self, tmp_path: Path
+    ) -> None:
         write_thresholds_seed(
             tmp_path,
             "watch_line,0.0075,2020-01-01,",
@@ -98,9 +106,12 @@ class TestSeedReader:
         seeds = SeedReader(tmp_path)
 
         with pytest.raises(
-            ValueError, match="threshold 'dispute_window_days' must be a whole number, got 120.5"
+            ValueError,
+            match="threshold 'dispute_window_days' must be a whole number, got 120.5",
         ):
-            seeds.get_threshold_value_as_whole_number("dispute_window_days", date(2024, 11, 1))
+            seeds.get_threshold_value_as_whole_number(
+                "dispute_window_days", date(2024, 11, 1)
+            )
 
     @pytest.mark.parametrize(
         ("seed_line", "expected_message"),
@@ -124,7 +135,9 @@ class TestSeedReader:
 
     def test_create_missing_columns_raises_error(self, tmp_path: Path) -> None:
         write_thresholds_seed(
-            tmp_path, "watch_line,0.0075,2020-01-01", header="threshold_name,value,valid_from"
+            tmp_path,
+            "watch_line,0.0075,2020-01-01",
+            header="threshold_name,value,valid_from",
         )
 
         with pytest.raises(KeyError, match=r"is missing the columns \['valid_to'\]"):

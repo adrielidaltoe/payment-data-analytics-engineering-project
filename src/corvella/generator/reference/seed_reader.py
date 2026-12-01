@@ -42,7 +42,9 @@ class _ThresholdRow:
         Returns:
             True if the row's value applies on that date.
         """
-        return self.valid_from <= on_date and (self.valid_to is None or on_date < self.valid_to)
+        return self.valid_from <= on_date and (
+            self.valid_to is None or on_date < self.valid_to
+        )
 
 
 class SeedReader:
@@ -82,8 +84,8 @@ class SeedReader:
         """
         if name not in self._threshold_rows_by_name:
             raise KeyError(
-                f"threshold {name!r} is not in {THRESHOLDS_FILE_NAME}; its thresholds are "
-                f"{sorted(self._threshold_rows_by_name)}"
+                f"threshold {name!r} is not in {THRESHOLDS_FILE_NAME}; "
+                f"its thresholds are {sorted(self._threshold_rows_by_name)}"
             )
         rows_of_threshold = self._threshold_rows_by_name[name]
         valid_rows = [row for row in rows_of_threshold if row.is_valid_on(on_date)]
@@ -91,7 +93,8 @@ class SeedReader:
             raise ValueError(f"no row of threshold {name!r} is valid on {on_date}")
         if len(valid_rows) > 1:
             raise ValueError(
-                f"{len(valid_rows)} rows of threshold {name!r} are valid on {on_date}; expected one"
+                f"{len(valid_rows)} rows of threshold {name!r} are valid on {on_date}; "
+                "expected one"
             )
         return valid_rows[0].value
 
@@ -119,7 +122,7 @@ class SeedReader:
 
 
 def _group_rows_by_name(rows: list[_ThresholdRow]) -> dict[str, list[_ThresholdRow]]:
-    """Group threshold rows by threshold name, so a lookup reads only that threshold's rows.
+    """Group threshold rows by name, so a lookup reads only that threshold's rows.
 
     Args:
         rows: The seed's rows, in file order.
@@ -149,7 +152,9 @@ def _read_threshold_rows(thresholds_path: Path) -> list[_ThresholdRow]:
     with thresholds_path.open(newline="", encoding="utf-8") as thresholds_file:
         reader = csv.DictReader(thresholds_file)
         missing_columns = [
-            column for column in THRESHOLD_COLUMNS if column not in (reader.fieldnames or [])
+            column
+            for column in THRESHOLD_COLUMNS
+            if column not in (reader.fieldnames or [])
         ]
         if missing_columns:
             raise KeyError(f"{thresholds_path} is missing the columns {missing_columns}")
@@ -177,7 +182,9 @@ def _parse_threshold_row(row: dict[str, str], location: str) -> _ThresholdRow:
         name=row["threshold_name"],
         value=_parse_number(row["value"], "value", location),
         valid_from=_parse_date(row["valid_from"], "valid_from", location),
-        valid_to=_parse_date(row["valid_to"], "valid_to", location) if row["valid_to"] else None,
+        valid_to=_parse_date(row["valid_to"], "valid_to", location)
+        if row["valid_to"]
+        else None,
     )
 
 
@@ -221,4 +228,6 @@ def _parse_date(text: str, column: str, location: str) -> date:
     try:
         return date.fromisoformat(text)
     except ValueError as error:
-        raise ValueError(f"{location}: {column} {text!r} is not a YYYY-MM-DD date") from error
+        raise ValueError(
+            f"{location}: {column} {text!r} is not a YYYY-MM-DD date"
+        ) from error

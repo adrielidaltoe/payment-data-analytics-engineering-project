@@ -1,1 +1,1 @@
-"""Building blocks every business rule uses: random values, IDs and the business calendar."""
+"""Building blocks of the business rules: random values, IDs and the business calendar."""
