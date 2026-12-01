@@ -95,12 +95,22 @@ Example, on five payments:
 
 ```python
 result = (
-    payments
-    .withColumn("refund_draw", random_values.draw_uniform("payment_id", "refund"))
+    payments.withColumn("refund_draw", random_values.draw_uniform("payment_id", "refund"))
     .withColumn("void_draw", random_values.draw_uniform("payment_id", "void"))
-    .withColumn("capture_share", random_values.draw_uniform("payment_id", "capture_share", low=0.10, high=0.90))
-    .withColumn("refund_delay_days", random_values.draw_integer("payment_id", "refund_delay", low=1, high=30))
-    .withColumn("decline_reason", random_values.choose_weighted("payment_id", "decline_reason", {"51": 50, "05": 30, "91": 20}))
+    .withColumn(
+        "capture_share",
+        random_values.draw_uniform("payment_id", "capture_share", low=0.10, high=0.90),
+    )
+    .withColumn(
+        "refund_delay_days",
+        random_values.draw_integer("payment_id", "refund_delay", low=1, high=30),
+    )
+    .withColumn(
+        "decline_reason",
+        random_values.choose_weighted(
+            "payment_id", "decline_reason", {"51": 50, "05": 30, "91": 20}
+        ),
+    )
 )
 ```
 
