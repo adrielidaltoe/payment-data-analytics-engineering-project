@@ -29,14 +29,14 @@ These apply to every source unless its section says otherwise.
 | **SRC-C.9 Personal data** | Names and emails are obviously fake (`cardholder_004812@example.com`) and exist only so column masks can be tested. |
 | **SRC-C.10 JSON files** | JSON Lines (one object per line), UTF-8. Missing values are `null`, not absent keys. |
 | **SRC-C.11 CSV files** | UTF-8, comma-separated, header row, `.` as decimal separator, empty field for null. |
-| **SRC-C.12 IDs** | A prefix plus a code built from a sequence number, so IDs never collide: `pay_8F3K2Q7A1B`, `mer_00412`. Prefixes: `pay_` payment, `auth_` authorization, `cap_` capture, `void_` void, `ref_` refund, `mer_` merchant, `dsp_` dispute, `ntf_` dispute notification, `alr_` alert, `ale_` alert event, `act_` case action, `acm_` account manager, `ops_` Disputes Operations analyst. The capture batch ID is the exception: it is built from the batch date and the merchant (`bat_20260815_00412`). |
+| **SRC-C.12 IDs** | A prefix plus a code built from a sequence number, so IDs never collide: `pay_8F3K2Q7A1B`, `mer_00412`. Codes are 10 characters, from the digits and the letters except E, I, O and U; the merchant, account manager and analyst IDs use a zero-padded number instead. Prefixes: `pay_` payment, `auth_` authorization, `cap_` capture, `void_` void, `ref_` refund, `mer_` merchant, `dsp_` dispute, `ntf_` dispute notification, `alr_` alert, `ale_` alert event, `act_` case action, `acm_` account manager, `ops_` Disputes Operations analyst. The capture batch ID is the exception: it is built from the batch date and the merchant (`bat_20260815_00412`). |
 
 ## How the sources connect
 
 Two terms from the acquirer's side explain how the sources link:
 
 - **Settlement line:** one row of the acquirer's daily settlement file (Source 5). Every business day, the acquirer lists each transaction whose money moved that day (a sale, a refund or an adjustment) with its gross amount, the fees taken and the net amount. It is the only record that carries both Corvella Pay's `payment_id`, which the gateway sends with the transaction, and the network's `acquirer_reference`.
-- **SRC-L.1 Acquirer reference (`acquirer_reference`):** the 23-digit Acquirer Reference Number (ARN) the acquirer assigns to a transaction when it submits it to Visa or Mastercard for clearing. From then on, the network, the issuer and the cardholder's bank identify the transaction by this number. The example `24692166229000012345678` is a format code (`2`), the acquirer's BIN (`469216`), the clearing date as the last digit of the year and the day of the year (`6229`, Aug 17, 2026), a sequence number and a check digit.
+- **SRC-L.1 Acquirer reference (`acquirer_reference`):** the 23-digit Acquirer Reference Number (ARN) the acquirer assigns to a transaction when it submits it to Visa or Mastercard for clearing. From then on, the network, the issuer and the cardholder's bank identify the transaction by this number. The example `24692166229000012345671` is a format code (`2`), the acquirer's BIN (`469216`), the clearing date as the last digit of the year and the day of the year (`6229`, Aug 17, 2026), a sequence number and a check digit, worked out with the Luhn (mod 10) algorithm, like a card number's.
 
 ```mermaid
 ---
@@ -228,7 +228,7 @@ One CSV per business day, with one line per settled sale, refund or adjustment.
 | file_name | STRING | no | acq_settlement_20260817.csv | The acquirer's name for the file |
 | line_number | INT | no | 1834 | Position of the line in the file |
 | settlement_date | DATE | no | 2026-08-17 | Day the money moved |
-| acquirer_reference | STRING | no | 24692166229000012345678 | 23-digit reference the networks use for this transaction |
+| acquirer_reference | STRING | no | 24692166229000012345671 | 23-digit reference the networks use for this transaction |
 | payment_id | STRING | no | pay_8F3K2Q7A1B | Corvella Pay's payment reference |
 | transaction_type | STRING | no | sale | `sale`, `refund` or `adjustment` |
 | gross_amount | DECIMAL(18,2) | no | 100.00 | Transaction amount; negative for refunds, 0 for adjustments |
@@ -256,7 +256,7 @@ One event per notice a network sends about a dispute. The notices of one dispute
 | --- | --- | --- | --- | --- |
 | notification_id | STRING | no | ntf_2H7K9P4Q1M | Unique ID of the notice |
 | dispute_id | STRING | no | dsp_K82J1A6T3W | Same for every notice of the dispute, across rounds |
-| acquirer_reference | STRING | no | 24692166229000012345678 | The disputed transaction, as the network knows it |
+| acquirer_reference | STRING | no | 24692166229000012345671 | The disputed transaction, as the network knows it |
 | network | STRING | no | visa | `visa` or `mastercard` |
 | notification_type | STRING | no | chargeback_opened | `chargeback_opened`, `pre_arbitration_opened`, `arbitration_opened`, `dispute_won` or `dispute_lost` |
 | reason_code | STRING | opened only | 13.1 | Network's reason code (see the reason code seed) |
@@ -300,7 +300,7 @@ Alerts the networks send before a chargeback, giving the merchant a chance to re
 | --- | --- | --- | --- | --- |
 | alert_event_id | STRING | no | ale_7C2N5R8V4J | Unique ID of the alert event |
 | alert_id | STRING | no | alr_3T6W1K9H2P | Same for every event of the alert |
-| acquirer_reference | STRING | no | 24692166229000012345678 | The transaction the cardholder is unhappy with |
+| acquirer_reference | STRING | no | 24692166229000012345671 | The transaction the cardholder is unhappy with |
 | network | STRING | no | visa | `visa` or `mastercard` |
 | alert_type | STRING | no | alert_received | `alert_received`, `alert_refunded` or `alert_expired` |
 | amount | DECIMAL(18,2) | no | 100.00 | Amount the cardholder is contesting |
