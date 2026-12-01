@@ -1,6 +1,6 @@
 # Task 5: Random value generator
 
-**Status:** task spec approved, in progress · [Plan](../plan.md)
+**Status:** done · **PR:** [#32](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/32) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -205,4 +205,6 @@ Each error test checks the exception type and that the message names the wrong v
 
 ## Result
 
-(Filled in when the task is merged.)
+- 42 pytest tests in `test_random_value_generator.py` pass locally and in CI (83 in the suite), with 100% line coverage of `random_value_generator.py`. They name SRC-C.4; two full runs giving identical files is left to task 30.
+- On 100,000 payments, 3.07% of `draw_uniform` values fall below 0.03, and the 50/30/20 weights give 49.9%, 30.0% and 20.0%.
+- Ruff passes, including the formatting of the code examples in this file. No dbt changes, so CI only validated the bundle.
