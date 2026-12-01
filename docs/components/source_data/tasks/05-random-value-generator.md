@@ -134,12 +134,17 @@ Mistakes in how a method is called are caught as soon as the method is called, b
 | --- | --- |
 | The key is neither a column name nor a list, such as `7`. | `TypeError: key must be a column name or a list of them, got 7` |
 | The key is an empty list. | `ValueError: key must name at least one column, got []` |
-| A key column name, or the salt, is not text. | `TypeError: salt must be a string, got 7` |
+| A key column name is not text. | `TypeError: key column names must be strings, got 7` |
+| The salt is not text. | `TypeError: salt must be a string, got 7` |
 | The salt is empty. | `ValueError: salt must not be empty` |
+| `draw_uniform`: `low` or `high` is NaN or infinite. | `ValueError: low and high must be finite, got low=0.0, high=nan` |
 | `draw_uniform`: `low` is not below `high`. | `ValueError: low must be below high, got low=2.0, high=1.0` |
 | `draw_integer`: `low` or `high` is not a whole number (`True` and `False` are rejected too). | `TypeError: low and high must be whole numbers, got low=1.5, high=30` |
 | `draw_integer`: `low` is above `high`. | `ValueError: low must be at most high, got low=31, high=30` |
 | `choose_weighted`: no weights. | `ValueError: weights must have at least one choice, got {}` |
+| `choose_weighted`: a choice is not text. | `TypeError: every choice must be a string, got 51` |
+| `choose_weighted`: a weight is not a number (`True` and `False` are rejected too). | `TypeError: every weight must be a number, got '05': True` |
+| `choose_weighted`: a weight is NaN or infinite. | `ValueError: every weight must be finite, got '05': nan` |
 | `choose_weighted`: a weight is 0 or less. | `ValueError: every weight must be above 0, got '05': 0` |
 
 One mistake can only be seen when Spark reads the rows: **a row whose key is null** (empty). Spark hashes every null key to the same number, so without a check all those rows would silently get the same "random" value. Instead, Spark stops the job, and Python receives `pyspark.errors.exceptions.captured.SparkRuntimeException` with the message `key column payment_id is null for salt 'refund'`.
@@ -185,10 +190,14 @@ Tests marked "each method" run once for each of the three methods.
 | `test_choose_weighted_weight_order_does_not_change_picks` | The same weights written in two orders give the same pick for every ID | — |
 | `test_draw_null_key_raises_error` | Each method, on a row with a null `payment_id`: `SparkRuntimeException` naming the column and the salt | — |
 | `test_draw_invalid_key_or_salt_raises_error` | Each method: key `[]` (`ValueError`); key `7`, key `[7]` and salt `7` (`TypeError`); salt `""` (`ValueError`) | — |
+| `test_draw_uniform_low_or_high_not_finite_raises_error` | high NaN; low NaN; high infinite; low minus infinite | — |
 | `test_draw_uniform_low_not_below_high_raises_error` | low 1.0 and high 1.0; low 2.0 and high 1.0 | — |
 | `test_draw_integer_low_or_high_not_whole_number_raises_error` | low 1.5; high 30.0; low `True` | — |
 | `test_draw_integer_low_above_high_raises_error` | low 31, high 30 | — |
-| `test_choose_weighted_invalid_weights_raises_error` | `{}`; a weight of 0; a weight of -1 | — |
+| `test_choose_weighted_invalid_weights_raises_error` | `{}`; a weight of 0; a weight of -1; a NaN weight; an infinite weight | — |
+| `test_choose_weighted_choice_or_weight_of_wrong_type_raises_error` | choice `51`; weight `True`; weight `"30"` | — |
+| `test_choose_weighted_single_choice_picks_it_for_every_row` | Weights `{"51": 1}`: every row gets `51` | — |
+| `test_choose_weighted_single_choice_null_key_raises_error` | Weights `{"51": 1}` on a row with a null `payment_id` | — |
 
 Each error test checks the exception type and that the message names the wrong value.
 
@@ -202,9 +211,10 @@ Each error test checks the exception type and that the message names the wrong v
 6. **Voids, refunds and disputes stay exclusive through the business rules, not the draws** (see [Independent draws, exclusive events](#independent-draws-exclusive-events)), answering the user's question about a payment drawn for both.
 7. **Tolerance of the integer spread: ± 1 point, not ± 0.5.** On 10,000 rows a value's share varies by chance by about 0.18 points, so ± 0.5 failed for one of the 30 values with seed 42 (3.85% against 3.33%), although on 1,000,000 rows every value is within 0.04 points. ± 1 point is 5.6 times that variation and keeps the test on the same 10,000 IDs.
 8. **Two checks added during the code:** a key that is neither a column name nor a list raises `TypeError`, and `draw_integer` rejects a `low` or `high` that is not a whole number, which would otherwise give decimal "integers".
+9. **Checks added after the code review:** a NaN or infinite bound in `draw_uniform`, or weight in `choose_weighted`, raises `ValueError` (NaN fails every comparison, so it passed the existing checks and gave NaN draws or always the last choice). A choice that is not text, or a weight that is not a number, raises `TypeError` naming the entry. The extra null check in `choose_weighted` is kept only for a single choice, where no comparison reads the hash.
 
 ## Result
 
-- 42 pytest tests in `test_random_value_generator.py` pass locally and in CI (83 in the suite), with 100% line coverage of `random_value_generator.py`. They name SRC-C.4; two full runs giving identical files is left to task 30.
+- 53 pytest tests in `test_random_value_generator.py` pass locally and in CI (94 in the suite), with 100% line coverage of `random_value_generator.py`. They name SRC-C.4; two full runs giving identical files is left to task 30.
 - On 100,000 payments, 3.07% of `draw_uniform` values fall below 0.03, and the 50/30/20 weights give 49.9%, 30.0% and 20.0%.
 - Ruff passes, including the formatting of the code examples in this file. No dbt changes, so CI only validated the bundle.

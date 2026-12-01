@@ -236,6 +236,21 @@ class TestRandomValueGenerator:
         with pytest.raises(expected_error, match=expected_message):
             DRAW_MAKERS[method_name](generator, key, salt)
 
+    @pytest.mark.parametrize(
+        ("low", "high", "expected_message"),
+        [
+            (0.0, float("nan"), "low and high must be finite, got low=0.0, high=nan"),
+            (float("nan"), 1.0, "low and high must be finite, got low=nan, high=1.0"),
+            (0.0, float("inf"), "low and high must be finite, got low=0.0, high=inf"),
+            (float("-inf"), 1.0, "low and high must be finite, got low=-inf, high=1.0"),
+        ],
+    )
+    def test_draw_uniform_low_or_high_not_finite_raises_error(
+        self, generator: RandomValueGenerator, low: float, high: float, expected_message: str
+    ) -> None:
+        with pytest.raises(ValueError, match=expected_message):
+            generator.draw_uniform("payment_id", "share", low, high)
+
     @pytest.mark.parametrize(("low", "high"), [(1.0, 1.0), (2.0, 1.0)])
     def test_draw_uniform_low_not_below_high_raises_error(
         self, generator: RandomValueGenerator, low: float, high: float
@@ -269,6 +284,8 @@ class TestRandomValueGenerator:
             ({}, r"weights must have at least one choice, got \{\}"),
             ({"51": 50, "05": 0}, "every weight must be above 0, got '05': 0"),
             ({"51": 50, "05": -1}, "every weight must be above 0, got '05': -1"),
+            ({"51": 50, "05": float("nan")}, "every weight must be finite, got '05': nan"),
+            ({"51": 50, "05": float("inf")}, "every weight must be finite, got '05': inf"),
         ],
     )
     def test_choose_weighted_invalid_weights_raises_error(
@@ -276,3 +293,39 @@ class TestRandomValueGenerator:
     ) -> None:
         with pytest.raises(ValueError, match=expected_message):
             generator.choose_weighted("payment_id", "reason", weights)
+
+    @pytest.mark.parametrize(
+        ("weights", "expected_message"),
+        [
+            ({51: 50, "05": 30}, "every choice must be a string, got 51"),
+            ({"51": 50, "05": True}, "every weight must be a number, got '05': True"),
+            ({"51": 50, "05": "30"}, "every weight must be a number, got '05': '30'"),
+        ],
+    )
+    def test_choose_weighted_choice_or_weight_of_wrong_type_raises_error(
+        self, generator: RandomValueGenerator, weights: dict, expected_message: str
+    ) -> None:
+        with pytest.raises(TypeError, match=expected_message):
+            generator.choose_weighted("payment_id", "reason", weights)
+
+    def test_choose_weighted_single_choice_picks_it_for_every_row(
+        self, generator: RandomValueGenerator, payments: DataFrame
+    ) -> None:
+        values = set(
+            collect_values(
+                payments, "payment_id", generator.choose_weighted("payment_id", "reason", {"51": 1})
+            ).values()
+        )
+
+        assert values == {"51"}
+
+    def test_choose_weighted_single_choice_null_key_raises_error(
+        self, spark: SparkSession, generator: RandomValueGenerator
+    ) -> None:
+        payments_with_null = spark.createDataFrame([("pay_00001",), (None,)], "payment_id string")
+        draw = generator.choose_weighted("payment_id", "reason", {"51": 1})
+
+        with pytest.raises(
+            SparkRuntimeException, match="key column payment_id is null for salt 'reason'"
+        ):
+            payments_with_null.select(draw).collect()

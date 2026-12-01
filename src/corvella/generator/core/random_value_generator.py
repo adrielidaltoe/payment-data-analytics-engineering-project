@@ -61,9 +61,13 @@ class RandomValueGenerator:
             A `double` column expression.
 
         Raises:
-            ValueError: If the key or the salt is empty, or `low` is not below `high`.
+            ValueError: If the key or the salt is empty, `low` or `high` is not
+                finite (NaN or infinite), or `low` is not below `high`.
             TypeError: If a key column name or the salt is not a string.
         """
+        # NaN fails every comparison, so it would pass the `low >= high` check.
+        if not (math.isfinite(low) and math.isfinite(high)):
+            raise ValueError(f"low and high must be finite, got low={low}, high={high}")
         if low >= high:
             raise ValueError(f"low must be below high, got low={low}, high={high}")
         unit_value = self._draw_unit(key, salt)
@@ -116,14 +120,11 @@ class RandomValueGenerator:
 
         Raises:
             ValueError: If the key or the salt is empty, `weights` is empty, or a
-                weight is not above 0.
-            TypeError: If a key column name or the salt is not a string.
+                weight is not finite or not above 0.
+            TypeError: If a key column name, the salt or a choice is not a string,
+                or a weight is not a number.
         """
-        if not weights:
-            raise ValueError(f"weights must have at least one choice, got {dict(weights)}")
-        for choice, weight in weights.items():
-            if weight <= 0:
-                raise ValueError(f"every weight must be above 0, got {choice!r}: {weight}")
+        _check_weights(weights)
         unit_value = self._draw_unit(key, salt)
         sorted_choices = sorted(weights)
         total_weight = sum(weights.values())
@@ -138,6 +139,8 @@ class RandomValueGenerator:
             picked_choice = F.when(unit_value < F.lit(upper_share), F.lit(choice)).otherwise(
                 picked_choice
             )
+        if len(sorted_choices) > 1:
+            return picked_choice
         # A single choice still goes through the hash, so a null key stops the job.
         return F.when(unit_value.isNotNull(), picked_choice)
 
@@ -191,6 +194,32 @@ def _is_whole_number(value: object) -> bool:
         True if `value` is an `int` and not a `bool`.
     """
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _check_weights(weights: Mapping[str, float]) -> None:
+    """Check the choices and weights of a weighted choice.
+
+    Args:
+        weights: Each choice with its weight.
+
+    Raises:
+        ValueError: If `weights` is empty, or a weight is not finite (NaN or
+            infinite) or not above 0.
+        TypeError: If a choice is not a string, or a weight is not a number
+            (`True` and `False` are rejected too).
+    """
+    if not weights:
+        raise ValueError(f"weights must have at least one choice, got {dict(weights)}")
+    for choice, weight in weights.items():
+        if not isinstance(choice, str):
+            raise TypeError(f"every choice must be a string, got {choice!r}")
+        if isinstance(weight, bool) or not isinstance(weight, int | float):
+            raise TypeError(f"every weight must be a number, got {choice!r}: {weight!r}")
+        # NaN fails every comparison, so it would pass the `weight <= 0` check.
+        if not math.isfinite(weight):
+            raise ValueError(f"every weight must be finite, got {choice!r}: {weight}")
+        if weight <= 0:
+            raise ValueError(f"every weight must be above 0, got {choice!r}: {weight}")
 
 
 def _read_key_columns(key: ColumnNames) -> list[str]:
