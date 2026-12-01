@@ -155,7 +155,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 - [x] **[4. Scenario](tasks/04-scenario.md).** `scenario.py`: the settings of a generator run (history window, scale, seed and dispute window), held in an object that can't be changed once created and that rejects wrong settings, such as a start date after the end date. It works out the day payments start and the months the generator runs one at a time. It reads no files: every setting is passed in. Task is considered complete when each check the scenario makes has a test for the invalid case.
 - [x] **[5. Random value generator](tasks/05-random-value-generator.md).** `core/random_value_generator.py`: uniform numbers, integers in a range and weighted choices, all derived from a hash of the record's key, the seed and a salt. Done when tests show the same inputs give the same values whatever the partitioning, and the shares are close to the weights.
 - [x] **[6. Identifiers](tasks/06-identifiers.md).** `core/identifiers.py`: the ID prefixes, capture batch IDs and acquirer references with their check digit. Done when tests check each format and that IDs don't collide.
-- [ ] **7. Business calendar.** `core/calendar.py`: business days, US Eastern working hours, the ledger day, adding business days. Done when tests pass, including the daylight saving changes.
+- [ ] **[7. Business calendar](tasks/07-business-calendar.md).** `core/calendar.py`: business days, US Eastern working hours, the ledger day, adding business days. Done when tests pass, including the daylight saving changes.
 
 **Phase B: delivery**
 
