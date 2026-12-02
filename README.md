@@ -63,10 +63,11 @@ flowchart LR
 | [009](docs/architecture/decisions/adr-009-catalog-per-environment.md) | One catalog per environment, deployed as bundle targets |
 | [010](docs/architecture/decisions/adr-010-service-principals.md) | Automation and prod jobs run as service principals |
 | [011](docs/architecture/decisions/adr-011-single-repository.md) | One repository for pipeline code and dbt |
+| [012](docs/architecture/decisions/adr-012-type-checker.md) | mypy checks the types of the Python code, in strict mode, on src/ only |
 
 ## Tech stack
 
-Databricks Free Edition (serverless compute, Unity Catalog, Jobs, AI/BI dashboards, Genie) · PySpark · dbt Core with dbt-databricks · GitHub Actions · ruff · sqlfluff · pytest
+Databricks Free Edition (serverless compute, Unity Catalog, Jobs, AI/BI dashboards, Genie) · PySpark · dbt Core with dbt-databricks · GitHub Actions · ruff · mypy · sqlfluff · pytest
 
 | Tool | Version | Where it is set |
 | --- | --- | --- |
@@ -74,6 +75,7 @@ Databricks Free Edition (serverless compute, Unity Catalog, Jobs, AI/BI dashboar
 | dbt Core | 1.12 | Installed with dbt-databricks |
 | dbt-databricks | 1.13.0 | `pyproject.toml` (`dbt` group) |
 | ruff | 0.17.3 | `pyproject.toml` (`dev` group) |
+| mypy | 2.4.1, type checker, strict on `src/` | `pyproject.toml` (`dev` group, with `types-python-dateutil`); settings in `[tool.mypy]` |
 | pytest | 9.2.0 | `pyproject.toml` (`dev` group) |
 | pytest-cov | 7.1.0, test coverage report | `pyproject.toml` (`dev` group); options in `[tool.pytest.ini_options]` |
 | PySpark | 4.3.0 (same Spark as serverless environment version 6), for the generator's unit tests | `pyproject.toml` (`dev` group) |
@@ -89,7 +91,7 @@ Prerequisites:
 - Java 17, used by PySpark to run the generator's unit tests locally. On Ubuntu: `sudo apt install openjdk-17-jre-headless`. If another Java version is the default, set `JAVA_HOME` to the Java 17 folder (for example `/usr/lib/jvm/java-17-openjdk-amd64`) before running pytest.
 - [Databricks CLI](https://docs.databricks.com/aws/en/dev-tools/cli/install), used to deploy the jobs defined in `databricks.yml` and `resources/` (Databricks Asset Bundles).
 
-1. Create the virtual environment and install the project with its tools (dbt, ruff, pytest); versions are pinned in `pyproject.toml` and locked in `uv.lock`:
+1. Create the virtual environment and install the project with its tools (dbt, ruff, mypy, pytest); versions are pinned in `pyproject.toml` and locked in `uv.lock`:
 
     ```bash
     uv sync
@@ -123,11 +125,12 @@ Prerequisites:
 
 ### Checks
 
-Lint and unit tests run locally without Databricks (CI runs the same commands). sqlfluff checks the dbt models' SQL style; `sqlfluff fix` corrects most issues automatically:
+Lint, type check and unit tests run locally without Databricks (CI runs the same commands). sqlfluff checks the dbt models' SQL style; `sqlfluff fix` corrects most issues automatically:
 
 ```bash
 uv run ruff check .          # lint
 uv run ruff format --check . # formatting
+uv run mypy                  # types of src/, strict
 uv run sqlfluff lint dbt      # SQL style of the dbt models
 uv run pytest                # unit tests, with a coverage report
 ```
@@ -180,7 +183,7 @@ The docs are grouped by what you need from them: why the project exists, how the
 
 - [Solution design](docs/architecture/solution_design.md) — architecture, layers, source data, Unity Catalog layout, processing and orchestration.
 - [Environments and CI/CD](docs/architecture/environments_and_cicd.md) — dev and prod targets, identities and secrets, CI and CD workflows, repository rules and implementation steps.
-- [Architecture decision records](docs/architecture/decisions) — one file per architecture decision (ADR-001 to ADR-011).
+- [Architecture decision records](docs/architecture/decisions) — one file per architecture decision (ADR-001 to ADR-012).
 
 **Components** ([docs/components/](docs/components)): each component has a spec (what it must do, with numbered rules) and a plan (how it is built, step by step, and its progress).
 

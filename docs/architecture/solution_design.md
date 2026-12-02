@@ -210,3 +210,4 @@ Each decision is recorded in its own file:
 | [ADR-009](decisions/adr-009-catalog-per-environment.md) | One catalog per environment, deployed as bundle targets |
 | [ADR-010](decisions/adr-010-service-principals.md) | Automation and prod jobs run as service principals |
 | [ADR-011](decisions/adr-011-single-repository.md) | One repository for pipeline code and dbt |
+| [ADR-012](decisions/adr-012-type-checker.md) | mypy checks the types of the Python code, in strict mode, on src/ only |
