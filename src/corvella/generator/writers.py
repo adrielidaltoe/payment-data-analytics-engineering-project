@@ -248,7 +248,7 @@ def _check_columns(table: DataFrame, order_columns: list[str]) -> None:
         ValueError: If `order_columns` is empty.
     """
     column_types = {field.name: field.dataType for field in table.schema.fields}
-    if ARRIVAL_COLUMN not in column_types:
+    if ARRIVAL_COLUMN not in table.columns:
         raise KeyError(
             f"the table has no {ARRIVAL_COLUMN} column; its columns are {table.columns}"
         )
