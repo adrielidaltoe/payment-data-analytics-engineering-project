@@ -9,11 +9,10 @@ counts business days, with Spark's time zone rules for daylight saving time.
 import pyspark.sql.functions as F
 from pyspark.sql import Column, SparkSession
 
+from corvella.generator.core.checks import check_utc_session
+
 EASTERN_TIME_ZONE = "America/New_York"
 """US Eastern time, with its daylight saving rules."""
-
-UTC_TIME_ZONES = ("UTC", "Etc/UTC")
-"""Names of UTC accepted for the Spark session's time zone."""
 
 SECONDS_PER_DAY = 24 * 60 * 60
 
@@ -53,11 +52,7 @@ class BusinessCalendar:
         Raises:
             ValueError: If the session's time zone is not UTC.
         """
-        session_time_zone = spark.conf.get("spark.sql.session.timeZone")
-        if session_time_zone not in UTC_TIME_ZONES:
-            raise ValueError(
-                f"the Spark session time zone must be UTC, got {session_time_zone!r}"
-            )
+        check_utc_session(spark)
 
     def get_eastern_date(self, timestamp: Column) -> Column:
         """Get the US Eastern date of a UTC timestamp: the ledger day.

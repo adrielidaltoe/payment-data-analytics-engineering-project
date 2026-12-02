@@ -101,7 +101,8 @@ src/corvella/generator/
 ├── core/
 │   ├── random_value_generator.py  RandomValueGenerator: random values from a hash of (key, seed, salt)
 │   ├── identifiers.py       IdFactory: prefixed IDs, capture batch IDs, acquirer references
-│   └── calendar.py          BusinessCalendar: business days, US Eastern hours, ledger day
+│   ├── calendar.py          BusinessCalendar: business days, US Eastern hours, ledger day
+│   └── checks.py            Input checks shared by several modules: UTC session, order columns
 ├── reference/
 │   └── seed_reader.py       SeedReader: thresholds valid on a date, from the dbt seeds in dbt/seeds/
 ├── business_rules/          what happens in the business; nothing here is written as a file
@@ -159,7 +160,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 
 **Phase B: delivery**
 
-- [ ] **8. File writers.** `writers.py`: JSON Lines and CSV, file names from the arrival time, `arrival_date=` folders, amounts as strings in JSON, nulls written as the conventions say. Done when tests write and read back files in a temporary folder.
+- [x] **[8. File writers](tasks/08-file-writers.md).** `writers.py`: JSON Lines and CSV, file names from the arrival time, `arrival_date=` folders, amounts as strings in JSON, nulls written as the conventions say. Done when tests write and read back files in a temporary folder.
 - [ ] **9. Arrival policies.** `arrival.py`: hourly files, business-day files, network batches and next-day files, each with its lateness rule. Done when tests check the file times and the share of late files.
 - [ ] **10. Duplicate trap.** `traps.py`: the `DataQualityTrap` interface and `DuplicateResend` (an event sent again in a later file with the same ID). The other traps are added with their source. Done when tests check the rate and that the copy lands in a later file.
 - [ ] **11. Source generator base and factory.** `sources/base.py` and `sources/factory.py`. Done when a test runs a fake source through the four delivery steps of `SourceGenerator.run()`.
