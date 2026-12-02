@@ -101,7 +101,8 @@ src/corvella/generator/
 ├── core/
 │   ├── random_value_generator.py  RandomValueGenerator: random values from a hash of (key, seed, salt)
 │   ├── identifiers.py       IdFactory: prefixed IDs, capture batch IDs, acquirer references
-│   └── calendar.py          BusinessCalendar: business days, US Eastern hours, ledger day
+│   ├── calendar.py          BusinessCalendar: business days, US Eastern hours, ledger day
+│   └── checks.py            Input checks shared by several modules: UTC session, order columns
 ├── reference/
 │   └── seed_reader.py       SeedReader: thresholds valid on a date, from the dbt seeds in dbt/seeds/
 ├── business_rules/          what happens in the business; nothing here is written as a file

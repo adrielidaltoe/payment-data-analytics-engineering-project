@@ -12,6 +12,7 @@ from enum import Enum, StrEnum
 import pyspark.sql.functions as F
 from pyspark.sql import Column, DataFrame, Window
 
+from corvella.generator.core.checks import check_order_columns
 from corvella.generator.scenario import SaleMonth
 
 SEQUENCE_NUMBER_COLUMN = "sequence_number"
@@ -312,16 +313,7 @@ def _check_order_columns(table: DataFrame, order_columns: list[str]) -> None:
             `sequence_number` column.
         KeyError: If an order column is not in the table.
     """
-    if not order_columns:
-        raise ValueError(
-            f"order_columns must name at least one column, got {order_columns}"
-        )
-    for column_name in order_columns:
-        if column_name not in table.columns:
-            raise KeyError(
-                f"order column {column_name!r} is not in the table; "
-                f"its columns are {table.columns}"
-            )
+    check_order_columns(table, order_columns)
     if SEQUENCE_NUMBER_COLUMN in table.columns:
         raise ValueError(f"the table already has a {SEQUENCE_NUMBER_COLUMN} column")
 

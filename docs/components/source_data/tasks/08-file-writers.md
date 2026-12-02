@@ -166,9 +166,11 @@ Each error test checks the exception type and that the message names the wrong v
 3. **Timestamps stay whole seconds, and a fraction stops the job.** The alternative of changing SRC-C.5 to write fractions was weighed: no value could be lost, but every timestamp would carry microseconds, unlike real source files. The check only fires when a business rule forgets to round a time it computed (for example a `draw_uniform` delay without `floor`), so it catches that bug in the rule's own tests.
 4. **A file is never overwritten:** an existing file raises `FileExistsError`.
 5. **Changes after the code review:** CSV keeps spaces around text (Spark trims them by default); rows are sorted on their original values, before formatting; each source gets its own staging folder, `_staging_<source>`, removed also when a write fails; `maxRecordsPerFile=0`, so a session setting can't split a file; a test for a `file_prefix` that is not text. The test docstrings were left as in tasks 5 to 7.
+6. **Shared checks moved to `core/checks.py`.** A review found that the writers repeated two checks that already existed: the UTC session check of `BusinessCalendar` (with its `UTC_TIME_ZONES` constant) and the order-column check of `IdFactory.add_sequence_numbers`. Both now live once in `core/checks.py`, as `check_utc_session` and `check_order_columns`, used by the calendar, the identifiers and the writers. The messages and error types are unchanged. CLAUDE.md now asks each task spec to say which existing checks and helpers it reuses.
 
 ## Result
 
 - 35 pytest tests in `test_writers.py` pass locally and in CI (240 in the suite), with 100% line coverage of `writers.py`. They name SRC-C.4, SRC-C.5, SRC-C.7, SRC-C.10, SRC-C.11, SRC-F.2 and SRC-F.3.
 - Each test writes files to a temporary folder and reads them back as text, so the bytes on disk are checked, not what Spark reads back.
 - Ruff passes. No dbt changes, so CI only validated the bundle.
+- After decision 6: 5 more tests in `tests/generator/core/test_checks.py`; 246 tests pass, with 100% line coverage of `src/`.

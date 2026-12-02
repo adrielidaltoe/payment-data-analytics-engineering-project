@@ -24,6 +24,8 @@ from pyspark.sql.types import (
     TimestampType,
 )
 
+from corvella.generator.core.checks import check_order_columns, check_utc_session
+
 ARRIVAL_COLUMN = "arrival_ts"
 """Column of each row's UTC arrival time, which picks its file. It is not written."""
 
@@ -34,9 +36,6 @@ DATE_FORMAT = "yyyy-MM-dd"
 
 FILE_HOUR_FORMAT = "yyyyMMdd'T'HH"
 """The arrival hour in a file name, as in `gateway_authorizations_20260814T16.json`."""
-
-UTC_TIME_ZONES = ("UTC", "Etc/UTC")
-"""Names of UTC accepted for the Spark session's time zone."""
 
 STAGING_FOLDER_PREFIX = "_staging_"
 """Start of the staging folder's name, next to the source folder: `_staging_<source>`."""
@@ -118,7 +117,7 @@ class FileWriter(ABC):
         fraction of a second, or the same order values as another row of its
         file.
         """
-        _check_session_time_zone(table)
+        check_utc_session(table.sparkSession)
         _check_file_prefix(file_prefix)
         _check_columns(table, order_columns)
         file_rows = self._add_file_columns(table, file_prefix)
@@ -218,22 +217,6 @@ class CsvWriter(FileWriter):
         )
 
 
-def _check_session_time_zone(table: DataFrame) -> None:
-    """Check that the Spark session runs in UTC, so timestamps are written in UTC.
-
-    Args:
-        table: A table of the session.
-
-    Raises:
-        ValueError: If the session's time zone is not UTC.
-    """
-    session_time_zone = table.sparkSession.conf.get("spark.sql.session.timeZone")
-    if session_time_zone not in UTC_TIME_ZONES:
-        raise ValueError(
-            f"the Spark session time zone must be UTC, got {session_time_zone!r}"
-        )
-
-
 def _check_file_prefix(file_prefix: str) -> None:
     """Check that a file prefix holds only lowercase letters, digits and `_`.
 
@@ -280,16 +263,7 @@ def _check_columns(table: DataFrame, order_columns: list[str]) -> None:
                 f"column {column_name!r} has type {column_type.simpleString()}; "
                 f"the writers take {_WRITABLE_TYPE_NAMES}"
             )
-    if not order_columns:
-        raise ValueError(
-            f"order_columns must name at least one column, got {order_columns}"
-        )
-    for column_name in order_columns:
-        if column_name not in column_types:
-            raise KeyError(
-                f"order column {column_name!r} is not in the table; "
-                f"its columns are {table.columns}"
-            )
+    check_order_columns(table, order_columns)
 
 
 def _check_rows(
