@@ -1,6 +1,6 @@
 # Task 8: File writers
 
-**Status:** task spec approved, in progress · [Plan](../plan.md)
+**Status:** done · **PR:** [#36](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/36) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -169,4 +169,6 @@ Each error test checks the exception type and that the message names the wrong v
 
 ## Result
 
-(Filled in when the task is merged.)
+- 35 pytest tests in `test_writers.py` pass locally and in CI (240 in the suite), with 100% line coverage of `writers.py`. They name SRC-C.4, SRC-C.5, SRC-C.7, SRC-C.10, SRC-C.11, SRC-F.2 and SRC-F.3.
+- Each test writes files to a temporary folder and reads them back as text, so the bytes on disk are checked, not what Spark reads back.
+- Ruff passes. No dbt changes, so CI only validated the bundle.
