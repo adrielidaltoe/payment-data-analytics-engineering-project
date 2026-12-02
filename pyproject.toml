@@ -16,6 +16,8 @@ dependencies = [
 [dependency-groups]
 dev = [
     # Type checker, with the stubs of python-dateutil, which ships without types.
+    # The stubs track python-dateutil 2.9: update them when Databricks serverless
+    # moves to another dateutil version.
     "mypy==2.4.1",
     "types-python-dateutil==2.9.0.20261122",
     # Same Spark as serverless environment version 6 (Databricks Connect 19).

@@ -122,7 +122,7 @@ Each step ends with a check that proves it works.
 6. **CD workflow.** `.github/workflows/cd.yml`. *Check:* the first merge creates the schemas and volumes in `corvella_prod` and the prod jobs, paused, run as `corvella-deployer`.
 7. **Branch protection.** Protect `main` and require the CI checks. *Check:* a direct push to `main` is rejected.
 8. **Clean up.** Delete the smoke test job created in the UI, drop the `corvella` catalog and the empty `default` schemas that `CREATE CATALOG` adds, revoke `CREATE_CATALOG` from `corvella-deployer`, update the README (architecture, status). The `smoke_test` schema in `corvella_dev` stays while the smoke test model is the only dbt model, since CI and the dev job rebuild it; it goes, with the model and its jobs, when the first real models replace it. *Check:* only `corvella_dev` and `corvella_prod` remain, besides Free Edition's built-in `workspace` catalog.
-9. **Type checker (mypy).** *Status: done.* Decision: [ADR-012](decisions/adr-012-type-checker.md).
+9. **Type checker (mypy).** *Status: in progress (waiting for the pull request's CI).* Decision: [ADR-012](decisions/adr-012-type-checker.md).
 
     **Why.** The Python code is fully annotated, and ruff (`ANN` rules) checks that the annotations are there, but nothing checks that they are right. A wrong return type, an object passed where a `Protocol` or another class is expected, or a misspelled attribute only fails when the code runs. A type checker reads the code without running it and finds these on every pull request. It doesn't replace the runtime checks: validating data, such as a missing column, still needs the fail-fast checks in the code.
 
@@ -150,4 +150,4 @@ Each step ends with a check that proves it works.
     - A deliberate type error in `src/`, made locally and not committed (a function returning `str` where `int` is declared), makes `uv run mypy` fail. This shows the check runs on the code.
     - The pull request's CI runs the new `mypy` step, green.
 
-    **Result.** `uv run mypy` passes on `src/` (12 files, no errors). A function returning `str` where `int` is declared, added to a copy of `src/` outside the repository, made it fail with `[return-value]` and exit code 1.
+    **Result.** `uv run mypy` passes on `src/` (12 files, no errors). A function returning `str` where `int` is declared, added to a copy of `src/` outside the repository, made it fail with `[return-value]` and exit code 1. The CI run is recorded when the pull request's checks pass.
