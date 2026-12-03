@@ -1,6 +1,6 @@
 # Task 9: Arrival policies
 
-**Status:** in progress · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#38](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/38) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -183,4 +183,7 @@ Each error test checks the exception type and that the message names the wrong v
 
 ## Result
 
-—
+- 61 pytest tests in `test_arrival_policy.py` pass locally and in CI (319 in the suite), with 100% line coverage of `arrival_policy.py` and of `src/`. They name SRC-F.1, SRC-B.5, SRC-T.4, SRC-C.1, SRC-C.4 and SRC-C.6; the rule coverage command lists no unknown ID.
+- The late-file share tests check the spec's rates on thousands of files: 0.5% of hourly files, 1% of case action files and 2% of settlement files, each within a band around the target.
+- `core/checks.py` gained `check_column_type` and `check_lowercase_name`, with their tests; the writers use them, with unchanged messages.
+- Ruff, ruff format and mypy pass. No dbt changes, so CI only validated the bundle.
