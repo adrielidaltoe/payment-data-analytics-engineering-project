@@ -63,7 +63,7 @@ Steps run from cheapest to most expensive; each runs only if the previous one pa
 
 | # | Step | Runs when |
 | --- | --- | --- |
-| 1 | `ruff check`, `ruff format --check` and `sqlfluff lint dbt` | Always |
+| 1 | `ruff check`, `ruff format --check`, `mypy` and `sqlfluff lint dbt` | Always |
 | 2 | `pytest` | Always |
 | 3 | `databricks bundle validate -t dev` and `-t prod` | The pull request comes from this repository (forks get no secrets) |
 | 4 | `dbt deps` and `dbt build` against `corvella_dev` | Same, and the pull request changes `dbt/` |
@@ -104,7 +104,7 @@ The workflow runs in the GitHub environment `prod`, as `corvella-deployer`, with
 │   ├── ci.yml                   # on pull request
 │   └── cd.yml                   # on push to main
 ├── docs/
-├── pyproject.toml               # Python dependencies, ruff and pytest settings
+├── pyproject.toml               # Python dependencies, ruff, mypy and pytest settings
 └── .env.example, .gitignore, .python-version, README.md, CLAUDE.md
 ```
 
@@ -122,3 +122,32 @@ Each step ends with a check that proves it works.
 6. **CD workflow.** `.github/workflows/cd.yml`. *Check:* the first merge creates the schemas and volumes in `corvella_prod` and the prod jobs, paused, run as `corvella-deployer`.
 7. **Branch protection.** Protect `main` and require the CI checks. *Check:* a direct push to `main` is rejected.
 8. **Clean up.** Delete the smoke test job created in the UI, drop the `corvella` catalog and the empty `default` schemas that `CREATE CATALOG` adds, revoke `CREATE_CATALOG` from `corvella-deployer`, update the README (architecture, status). The `smoke_test` schema in `corvella_dev` stays while the smoke test model is the only dbt model, since CI and the dev job rebuild it; it goes, with the model and its jobs, when the first real models replace it. *Check:* only `corvella_dev` and `corvella_prod` remain, besides Free Edition's built-in `workspace` catalog.
+9. **Type checker (mypy).** *Status: done* · PR [#37](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/37). Decision: [ADR-012](decisions/adr-012-type-checker.md).
+
+    **Why.** The Python code is fully annotated, and ruff (`ANN` rules) checks that the annotations are there, but nothing checks that they are right. A wrong return type, an object passed where a `Protocol` or another class is expected, or a misspelled attribute only fails when the code runs. A type checker reads the code without running it and finds these on every pull request. It doesn't replace the runtime checks: validating data, such as a missing column, still needs the fail-fast checks in the code.
+
+    **What is built.**
+
+    | File | Change |
+    | --- | --- |
+    | `pyproject.toml` | `mypy==2.4.1` and `types-python-dateutil==2.9.0.20261122` (the stubs for `python-dateutil`, which ships without types) in the `dev` group; a `[tool.mypy]` section: `python_version = "3.12"`, `strict = true`, `files = ["src"]` |
+    | `uv.lock` | Updated by `uv lock` |
+    | `.github/workflows/ci.yml` | A `mypy` step in the `checks` job, after `ruff format --check`, before `sqlfluff` and `pytest` |
+    | `.gitignore` | `.mypy_cache/` |
+    | `docs/architecture/decisions/adr-012-type-checker.md` | New ADR: mypy in strict mode on `src/`; alternatives: no type checker, pyright, checking `tests/` as well |
+    | `docs/architecture/environments_and_cicd.md` | CI step 1 lists `mypy`; this step marked done |
+    | `docs/architecture/solution_design.md`, `README.md` | ADR-012 in the ADR tables; mypy in the tech stack, the tools table and the Checks commands |
+    | `CLAUDE.md` | mypy added to the fixed stack and to Code style ("mypy in strict mode checks `src/`") |
+
+    Only `src/` is checked, in strict mode: every function fully typed, no `Any` leaking from untyped code, no unused `# type: ignore`. `tests/` is not checked: most of its errors would come from `pytest.mark.parametrize` values, which mypy types as `object`, and from tests that pass wrong types on purpose. PySpark ships its own types, so `DataFrame` and `Column` are checked.
+
+    ```bash
+    uv run mypy   # checks src/, with the settings in pyproject.toml
+    ```
+
+    **Checks.** No pytest tests: this step adds no code. No rule IDs: no component spec covers the tooling.
+    - `uv run mypy` passes on `src/` (a trial run on `main` found no errors once the stubs are installed).
+    - A deliberate type error in `src/`, made locally and not committed (a function returning `str` where `int` is declared), makes `uv run mypy` fail. This shows the check runs on the code.
+    - The pull request's CI runs the new `mypy` step, green.
+
+    **Result.** `uv run mypy` passes on `src/` (12 files, no errors). A function returning `str` where `int` is declared, added to a copy of `src/` outside the repository, made it fail with `[return-value]` and exit code 1. In the pull request's CI, the new `Run mypy` step passed in the `Lint and unit tests` job, and both jobs were green.

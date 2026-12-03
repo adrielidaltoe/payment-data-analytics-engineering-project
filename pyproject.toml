@@ -15,6 +15,11 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    # Type checker, with the stubs of python-dateutil, which ships without types.
+    # The stubs track python-dateutil 2.9: update them when Databricks serverless
+    # moves to another dateutil version.
+    "mypy==2.4.1",
+    "types-python-dateutil==2.9.0.20261122",
     # Same Spark as serverless environment version 6 (Databricks Connect 19).
     # Running it locally needs Java 17 (see README).
     "pyspark==4.3.0",
@@ -35,6 +40,13 @@ default-groups = ["dev", "dbt"]
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]
 build-backend = "uv_build"
+
+[tool.mypy]
+# Strict on the code that runs; tests are not checked (see ADR-012).
+# `uv run mypy` with no arguments checks these files.
+python_version = "3.12"
+strict = true
+files = ["src"]
 
 [tool.ruff]
 line-length = 90

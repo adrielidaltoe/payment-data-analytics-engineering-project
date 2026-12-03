@@ -33,6 +33,8 @@ jobs:
 
       - run: ruff check .
       - run: ruff format --check .
+      # Type check of src/, strict; settings in pyproject.toml.
+      - run: mypy
       - run: sqlfluff lint dbt
 
       # The Spark tests need Java 17, the same JDK as serverless environment
