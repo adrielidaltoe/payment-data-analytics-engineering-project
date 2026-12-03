@@ -410,7 +410,7 @@ Deliberate defects, so the dbt tests and the matching logic have something to ca
 
 | Trap | Source | Rate | What should catch it |
 | --- | --- | --- | --- |
-| **SRC-T.1 Duplicate events, resent in a later file with the same ID** | Gateway (all four sources), dispute notifications | 0.1% of gateway events, 0.5% of notifications | Deduplication on each source's ID in silver |
+| **SRC-T.1 Duplicate events, resent in a later file with the same ID**: resent 1 to 24 hours after the original arrived, in the source's next file after that | Gateway (all four sources), dispute notifications | 0.1% of gateway events, 0.5% of notifications | Deduplication on each source's ID in silver |
 | **SRC-T.2 Disputes whose `acquirer_reference` matches no settlement line** | Dispute notifications | 0.3% of disputes | The unmatched-disputes list (99.5% link target) |
 | **SRC-T.3 Settlement adjustments** | Settlement files | 0.05% of sales | Settlement models that treat them as corrections, not sales |
 | **SRC-T.4 Late settlement file** | Settlement files | 2% of business days | Freshness check; dispute rates marked preliminary |
