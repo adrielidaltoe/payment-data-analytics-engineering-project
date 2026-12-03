@@ -7,7 +7,6 @@ final name in its `arrival_date=` folder (SRC-F.2, SRC-F.3). `JsonLinesWriter`
 and `CsvWriter` set the format (SRC-C.10, SRC-C.11).
 """
 
-import re
 import shutil
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -24,7 +23,12 @@ from pyspark.sql.types import (
     TimestampType,
 )
 
-from corvella.generator.core.checks import check_order_columns, check_utc_session
+from corvella.generator.core.checks import (
+    check_column_type,
+    check_lowercase_name,
+    check_order_columns,
+    check_utc_session,
+)
 
 ARRIVAL_COLUMN = "arrival_ts"
 """Column of each row's UTC arrival time, which picks its file. It is not written."""
@@ -53,8 +57,6 @@ _WRITABLE_TYPE_NAMES = "string, decimal, timestamp, date, int and bigint"
 _ARRIVAL_DATE_PARTITION = "writer_arrival_date"
 _FILE_NAME_PARTITION = "writer_file_name"
 """Names of the staging sub-folder columns, unlikely to clash with a source's columns."""
-
-_FILE_PREFIX_PATTERN = re.compile(r"[a-z0-9_]+")
 
 
 class FileWriter(ABC):
@@ -118,7 +120,7 @@ class FileWriter(ABC):
         file.
         """
         check_utc_session(table.sparkSession)
-        _check_file_prefix(file_prefix)
+        check_lowercase_name(file_prefix, "file_prefix")
         _check_columns(table, order_columns)
         file_rows = self._add_file_columns(table, file_prefix)
         checked_rows = _check_rows(file_rows, table.columns, file_prefix, order_columns)
@@ -217,23 +219,6 @@ class CsvWriter(FileWriter):
         )
 
 
-def _check_file_prefix(file_prefix: str) -> None:
-    """Check that a file prefix holds only lowercase letters, digits and `_`.
-
-    Args:
-        file_prefix: The start of each file name.
-
-    Raises:
-        ValueError: If the prefix is empty or has other characters.
-    """
-    if not isinstance(file_prefix, str) or not _FILE_PREFIX_PATTERN.fullmatch(
-        file_prefix
-    ):
-        raise ValueError(
-            f"file_prefix must be lowercase letters, digits and _, got {file_prefix!r}"
-        )
-
-
 def _check_columns(table: DataFrame, order_columns: list[str]) -> None:
     """Check the table's arrival column, column types and order columns.
 
@@ -247,20 +232,11 @@ def _check_columns(table: DataFrame, order_columns: list[str]) -> None:
             the writers don't take.
         ValueError: If `order_columns` is empty.
     """
-    column_types = {field.name: field.dataType for field in table.schema.fields}
-    if ARRIVAL_COLUMN not in table.columns:
-        raise KeyError(
-            f"the table has no {ARRIVAL_COLUMN} column; its columns are {table.columns}"
-        )
-    if not isinstance(column_types[ARRIVAL_COLUMN], TimestampType):
-        raise TypeError(
-            f"{ARRIVAL_COLUMN} must be a timestamp, "
-            f"got {column_types[ARRIVAL_COLUMN].simpleString()}"
-        )
-    for column_name, column_type in column_types.items():
-        if not isinstance(column_type, _WRITABLE_TYPES):
+    check_column_type(table, ARRIVAL_COLUMN, TimestampType)
+    for field in table.schema.fields:
+        if not isinstance(field.dataType, _WRITABLE_TYPES):
             raise TypeError(
-                f"column {column_name!r} has type {column_type.simpleString()}; "
+                f"column {field.name!r} has type {field.dataType.simpleString()}; "
                 f"the writers take {_WRITABLE_TYPE_NAMES}"
             )
     check_order_columns(table, order_columns)

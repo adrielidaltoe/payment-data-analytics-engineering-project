@@ -152,6 +152,19 @@ class TestBusinessCalendar:
 
         assert utc_timestamps == [expected_utc]
 
+    def test_build_utc_timestamp_date_after_2038_does_not_overflow(
+        self, spark: SparkSession, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-C.5: seconds since 1970 past 2^31 are computed as 64-bit numbers."""
+        utc_timestamps = compute_values(
+            spark,
+            [(date(2040, 1, 3),)],
+            "on_date date",
+            format_utc(calendar.build_utc_timestamp(F.col("on_date"), 8 * 3600)),
+        )
+
+        assert utc_timestamps == ["2040-01-03 13:00:00"]
+
     def test_build_utc_timestamp_round_trips_with_get_eastern_date(
         self, spark: SparkSession, calendar: BusinessCalendar
     ) -> None:

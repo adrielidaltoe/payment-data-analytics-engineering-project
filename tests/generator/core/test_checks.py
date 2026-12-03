@@ -1,7 +1,13 @@
 import pytest
 from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql.types import ArrayType, DateType, StringType
 
-from corvella.generator.core.checks import check_order_columns, check_utc_session
+from corvella.generator.core.checks import (
+    check_column_type,
+    check_lowercase_name,
+    check_order_columns,
+    check_utc_session,
+)
 
 
 def build_table(spark: SparkSession) -> DataFrame:
@@ -59,3 +65,55 @@ class TestCheckOrderColumns:
             r"its columns are \['row_key', 'event_ts'\]",
         ):
             check_order_columns(build_table(spark), ["row_key", "authorized_ts"])
+
+
+class TestCheckColumnType:
+    """Tests of check_column_type."""
+
+    def test_check_column_type_expected_type_passes(self, spark: SparkSession) -> None:
+        check_column_type(build_table(spark), "event_ts", StringType)
+
+    def test_check_column_type_missing_column_raises_error(
+        self, spark: SparkSession
+    ) -> None:
+        with pytest.raises(
+            KeyError,
+            match=r"the table has no arrival_ts column; "
+            r"its columns are \['row_key', 'event_ts'\]",
+        ):
+            check_column_type(build_table(spark), "arrival_ts", StringType)
+
+    def test_check_column_type_other_type_raises_error(self, spark: SparkSession) -> None:
+        with pytest.raises(TypeError, match="event_ts must be a date, got string"):
+            check_column_type(build_table(spark), "event_ts", DateType)
+
+    def test_check_column_type_type_with_parameters_raises_error(
+        self, spark: SparkSession
+    ) -> None:
+        with pytest.raises(TypeError, match="event_ts must be a array, got string"):
+            check_column_type(build_table(spark), "event_ts", ArrayType)
+
+
+class TestCheckLowercaseName:
+    """Tests of check_lowercase_name."""
+
+    @pytest.mark.parametrize("name", ["gateway_authorizations", "settlement", "s3_x"])
+    def test_check_lowercase_name_valid_names_pass(self, name: str) -> None:
+        check_lowercase_name(name, "source_name")
+
+    @pytest.mark.parametrize(
+        ("name", "shown_name"),
+        [
+            (None, "None"),
+            ("", "''"),
+            ("Gateway Auth", "'Gateway Auth'"),
+            ("a-b", "'a-b'"),
+        ],
+        ids=["none", "empty", "capitals_and_space", "hyphen"],
+    )
+    def test_check_lowercase_name_invalid_name_raises_error(
+        self, name: str, shown_name: str
+    ) -> None:
+        expected_message = "source_name must be lowercase letters, digits and _, got "
+        with pytest.raises(ValueError, match=f"{expected_message}{shown_name}$"):
+            check_lowercase_name(name, "source_name")

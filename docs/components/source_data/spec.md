@@ -338,7 +338,7 @@ Corvella Pay's own record of how each dispute was handled. When a chargeback not
 - **SRC-8.7 Accepted:** `merchant_accepted` by `merchant`, 2 to 15 days after notification.
 - **SRC-8.8 Arbitration:** the merchant asked for it, so the case gets a single `evidence_submitted` with `stage = arbitration`. The analyst submits it 1 to 5 business days after `arbitration_opened`, always on or before `respond_by`, reusing the evidence from the earlier rounds.
 - **SRC-8.9 Where expired disputes stall:** 55% were notified but no evidence ever arrived, 30% had evidence arrive too late to submit, and 15% were never notified at all. That's what question 3 measures.
-- **SRC-8.10 Working hours:** analyst and merchant actions happen between 8:00 and 20:00 US Eastern on business days; `system` actions happen at any time.
+- **SRC-8.10 Working hours:** analyst and merchant actions happen between 8:00 and 20:00 US Eastern on business days. `system` actions follow the chargeback notice within an hour (SRC-8.3), so they also fall within working hours.
 
 ## Source 9: Merchants (Know Your Customer system)
 
