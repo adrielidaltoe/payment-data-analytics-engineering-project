@@ -14,6 +14,7 @@ from corvella.generator.arrival_policy import (
     NetworkBatchFiles,
     NextDayFiles,
     WorkingHourFiles,
+    keep_arrivals_in_window,
 )
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.scenario import GenerationScenario
@@ -662,6 +663,30 @@ class TestArrivalPolicy:
         assert with_arrival.count() == 0
 
     @pytest.mark.parametrize(
+        ("make_policy", "timestamp", "expected_file_time"),
+        [
+            (make_hourly, build_utc(2026, 8, 14, 23, 5), "2026-08-15 00:05:00"),
+            (make_notifications, build_utc(2026, 8, 14, 23, 0), "2026-08-17 14:00:00"),
+        ],
+        ids=["hourly", "batch"],
+    )
+    def test_get_file_time_is_arrival_of_the_file_holding_the_time(
+        self,
+        spark: SparkSession,
+        calendar: BusinessCalendar,
+        make_policy: PolicyMaker,
+        timestamp: datetime,
+        expected_file_time: str,
+    ) -> None:
+        """SRC-F.1: an hourly file arrives at 5 past the next hour; a Friday 23:00
+        notification waits for Monday's first batch."""
+        table = build_table(spark, [timestamp], "event_ts", "timestamp")
+
+        file_time = make_policy(calendar).get_file_time(F.col("event_ts"))
+
+        assert table.select(format_utc(file_time)).first()[0] == expected_file_time
+
+    @pytest.mark.parametrize(
         ("make_policy", "schema", "expected_error", "expected_message"),
         [
             (
@@ -768,29 +793,9 @@ class TestArrivalPolicy:
         ("make_policy", "expected_error", "expected_message"),
         [
             (
-                lambda calendar: make_hourly(calendar, late_share=-0.1),
-                ValueError,
-                "late_share must be from 0 to 1, got -0.1",
-            ),
-            (
                 lambda calendar: make_hourly(calendar, late_share=1.5),
                 ValueError,
                 "late_share must be from 0 to 1, got 1.5",
-            ),
-            (
-                lambda calendar: make_hourly(calendar, late_share=float("nan")),
-                ValueError,
-                "late_share must be from 0 to 1, got nan",
-            ),
-            (
-                lambda calendar: make_hourly(calendar, late_share="0.5"),  # type: ignore[arg-type]
-                TypeError,
-                "late_share must be a number, got '0.5'",
-            ),
-            (
-                lambda calendar: make_hourly(calendar, late_share=True),
-                TypeError,
-                "late_share must be a number, got True",
             ),
             (
                 lambda calendar: make_hourly(calendar, source_name=""),
@@ -871,11 +876,7 @@ class TestArrivalPolicy:
             ),
         ],
         ids=[
-            "late_share_negative",
             "late_share_above_1",
-            "late_share_nan",
-            "late_share_text",
-            "late_share_bool",
             "source_name_empty",
             "source_name_not_lowercase",
             "arrival_hour_24",
@@ -899,3 +900,36 @@ class TestArrivalPolicy:
     ) -> None:
         with pytest.raises(expected_error, match=expected_message):
             make_policy(calendar)
+
+
+class TestKeepArrivalsInWindow:
+    """Tests of keep_arrivals_in_window."""
+
+    @pytest.mark.parametrize(
+        ("schema", "expected_error", "expected_message"),
+        [
+            (
+                "row_id string, event_ts timestamp",
+                KeyError,
+                r"the table has no arrival_ts column; "
+                r"its columns are \['row_id', 'event_ts'\]",
+            ),
+            (
+                "row_id string, arrival_ts date",
+                TypeError,
+                "arrival_ts must be a timestamp, got date",
+            ),
+        ],
+        ids=["no_arrival", "arrival_not_timestamp"],
+    )
+    def test_keep_arrivals_in_window_invalid_table_raises_error(
+        self,
+        spark: SparkSession,
+        schema: str,
+        expected_error: type[Exception],
+        expected_message: str,
+    ) -> None:
+        table = spark.createDataFrame([], schema)
+
+        with pytest.raises(expected_error, match=expected_message):
+            keep_arrivals_in_window(table, SCENARIO)

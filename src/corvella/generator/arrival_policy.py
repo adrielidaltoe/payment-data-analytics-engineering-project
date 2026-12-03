@@ -19,6 +19,7 @@ from corvella.generator.core.calendar import SECONDS_PER_DAY, BusinessCalendar
 from corvella.generator.core.checks import (
     check_column_type,
     check_lowercase_name,
+    check_share,
     check_utc_session,
 )
 from corvella.generator.core.random_value_generator import RandomValueGenerator
@@ -87,15 +88,18 @@ class ArrivalPolicy(ABC):
 
     @property
     @abstractmethod
-    def _time_column_type(self) -> type[DataType]:
+    def time_column_type(self) -> type[DataType]:
         """The Spark type of the time column: `TimestampType` or `DateType`."""
 
     @abstractmethod
-    def _get_on_time_arrival(self, time_value: Column) -> Column:
+    def get_file_time(self, time_value: Column) -> Column:
         """Get the arrival time of the file holding a row, when it is on time.
 
+        `assign_arrival` uses it for each row; a data quality trap uses it for
+        an event the source sends again at a later time.
+
         Args:
-            time_value: The row's time column.
+            time_value: A column of the time column's type: the row's time.
 
         Returns:
             A UTC `timestamp` column expression.
@@ -133,7 +137,7 @@ class ArrivalPolicy(ABC):
         subclass's own row checks fail.
         """
         check_utc_session(table.sparkSession)
-        check_column_type(table, self._time_column, self._time_column_type)
+        check_column_type(table, self._time_column, self.time_column_type)
         for added_column in (ARRIVAL_COLUMN, _ON_TIME_COLUMN):
             if added_column in table.columns:
                 raise ValueError(f"the table already has an {added_column} column")
@@ -143,19 +147,13 @@ class ArrivalPolicy(ABC):
         )
         on_time_arrival = F.when(
             time_value.isNull(), F.raise_error(null_message)
-        ).otherwise(self._get_on_time_arrival(time_value))
-        end_of_window = datetime.combine(
-            self._scenario.end_date + timedelta(days=1), time.min, tzinfo=UTC
-        )
-        return (
+        ).otherwise(self.get_file_time(time_value))
+        with_arrival = (
             table.withColumn(_ON_TIME_COLUMN, on_time_arrival)
             .withColumn(ARRIVAL_COLUMN, self._delay_late_files(F.col(_ON_TIME_COLUMN)))
             .drop(_ON_TIME_COLUMN)
-            .where(
-                F.col(ARRIVAL_COLUMN)
-                < F.timestamp_seconds(F.lit(int(end_of_window.timestamp())))
-            )
         )
+        return keep_arrivals_in_window(with_arrival, self._scenario)
 
 
 class LateFilePolicy(ArrivalPolicy):
@@ -190,11 +188,7 @@ class LateFilePolicy(ArrivalPolicy):
                 0 to 1.
         """
         super().__init__(scenario, calendar, source_name, time_column)
-        if isinstance(late_share, bool) or not isinstance(late_share, int | float):
-            raise TypeError(f"late_share must be a number, got {late_share!r}")
-        # Written so NaN, which fails every comparison, fails the check.
-        if not 0 <= late_share <= 1:
-            raise ValueError(f"late_share must be from 0 to 1, got {late_share}")
+        check_share(late_share, "late_share")
         self._late_share = late_share
         self._random_values = RandomValueGenerator(scenario)
 
@@ -242,11 +236,11 @@ class HourlyFiles(LateFilePolicy):
     """
 
     @property
-    def _time_column_type(self) -> type[DataType]:
+    def time_column_type(self) -> type[DataType]:
         """The time column is a timestamp, such as `event_ts`."""
         return TimestampType
 
-    def _get_on_time_arrival(self, time_value: Column) -> Column:
+    def get_file_time(self, time_value: Column) -> Column:
         """Get the start of the row's hour plus 1 h 05 min.
 
         Args:
@@ -284,7 +278,7 @@ class WorkingHourFiles(HourlyFiles):
     stops the job.
     """
 
-    def _get_on_time_arrival(self, time_value: Column) -> Column:
+    def get_file_time(self, time_value: Column) -> Column:
         """Get the end of the row's hour plus 5 minutes, checking working hours.
 
         Args:
@@ -304,7 +298,7 @@ class WorkingHourFiles(HourlyFiles):
         return F.when(
             ~self._calendar.is_in_working_hours(time_value),
             F.raise_error(outside_message),
-        ).otherwise(super()._get_on_time_arrival(time_value))
+        ).otherwise(super().get_file_time(time_value))
 
     def _get_late_arrival(self, on_time_arrival: Column) -> Column:
         """Get 9:05 US Eastern on the next business day.
@@ -363,11 +357,11 @@ class BusinessDayFiles(LateFilePolicy):
         self._arrival_hour = arrival_hour
 
     @property
-    def _time_column_type(self) -> type[DataType]:
+    def time_column_type(self) -> type[DataType]:
         """The time column is a date, such as `settlement_date`."""
         return DateType
 
-    def _get_on_time_arrival(self, time_value: Column) -> Column:
+    def get_file_time(self, time_value: Column) -> Column:
         """Get the arrival hour on the row's date, checking it is a business day.
 
         Args:
@@ -467,7 +461,7 @@ class NetworkBatchFiles(ArrivalPolicy):
         self._is_business_days_only = is_business_days_only
 
     @property
-    def _time_column_type(self) -> type[DataType]:
+    def time_column_type(self) -> type[DataType]:
         """The time column is a timestamp, such as `received_ts`."""
         return TimestampType
 
@@ -506,7 +500,7 @@ class NetworkBatchFiles(ArrivalPolicy):
             )
         )
 
-    def _get_on_time_arrival(self, time_value: Column) -> Column:
+    def get_file_time(self, time_value: Column) -> Column:
         """Get the batch time of the row's timestamp.
 
         Args:
@@ -554,11 +548,11 @@ class NextDayFiles(ArrivalPolicy):
         self._arrival_hour = arrival_hour
 
     @property
-    def _time_column_type(self) -> type[DataType]:
+    def time_column_type(self) -> type[DataType]:
         """The time column is a date, such as `balance_date`."""
         return DateType
 
-    def _get_on_time_arrival(self, time_value: Column) -> Column:
+    def get_file_time(self, time_value: Column) -> Column:
         """Get the arrival hour on the day after the row's date.
 
         Args:
@@ -568,6 +562,30 @@ class NextDayFiles(ArrivalPolicy):
             A UTC `timestamp` column expression.
         """
         return _build_utc_hour(F.date_add(time_value, 1), self._arrival_hour)
+
+
+def keep_arrivals_in_window(table: DataFrame, scenario: GenerationScenario) -> DataFrame:
+    """Drop the rows that arrive after the history window ends (SRC-C.1).
+
+    Args:
+        table: Rows with an `arrival_ts` column.
+        scenario: The run's settings: its `end_date`.
+
+    Returns:
+        `table` without the rows arriving after `end_date` (from 00:00 UTC the
+        next day).
+
+    Raises:
+        KeyError: If `arrival_ts` is not in the table.
+        TypeError: If `arrival_ts` is not a timestamp.
+    """
+    check_column_type(table, ARRIVAL_COLUMN, TimestampType)
+    end_of_window = datetime.combine(
+        scenario.end_date + timedelta(days=1), time.min, tzinfo=UTC
+    )
+    return table.where(
+        F.col(ARRIVAL_COLUMN) < F.timestamp_seconds(F.lit(int(end_of_window.timestamp())))
+    )
 
 
 def _check_hour(hour: int, setting_name: str) -> None:
