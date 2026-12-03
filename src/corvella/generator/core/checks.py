@@ -4,10 +4,15 @@ Each check raises a specific error naming the wrong value, so a caller fails
 fast with the same message wherever the check runs.
 """
 
+import re
+
 from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql.types import DataType
 
 UTC_TIME_ZONES = ("UTC", "Etc/UTC")
 """Names of UTC accepted for the Spark session's time zone."""
+
+_LOWERCASE_NAME_PATTERN = re.compile(r"[a-z0-9_]+")
 
 
 def check_utc_session(spark: SparkSession) -> None:
@@ -50,3 +55,47 @@ def check_order_columns(table: DataFrame, order_columns: list[str]) -> None:
                 f"order column {column_name!r} is not in the table; "
                 f"its columns are {table.columns}"
             )
+
+
+def check_column_type(
+    table: DataFrame, column_name: str, expected_type: type[DataType]
+) -> None:
+    """Check that a column is in the table and has the expected type.
+
+    Args:
+        table: The table that must hold the column.
+        column_name: The column's name, such as `arrival_ts`.
+        expected_type: The column's Spark type, such as `TimestampType`.
+
+    Raises:
+        KeyError: If the column is not in the table.
+        TypeError: If the column has another type.
+    """
+    column_types = {field.name: field.dataType for field in table.schema.fields}
+    if column_name not in column_types:
+        raise KeyError(
+            f"the table has no {column_name} column; its columns are {table.columns}"
+        )
+    if not isinstance(column_types[column_name], expected_type):
+        raise TypeError(
+            f"{column_name} must be a {expected_type.typeName()}, "
+            f"got {column_types[column_name].simpleString()}"
+        )
+
+
+def check_lowercase_name(name: str, setting_name: str) -> None:
+    """Check that a name holds only lowercase letters, digits and `_`.
+
+    Such names are safe in file names and random-value salts.
+
+    Args:
+        name: The name to check, such as a file prefix or a source name.
+        setting_name: What the name is, for the message, such as `file_prefix`.
+
+    Raises:
+        ValueError: If the name is not text, is empty or has other characters.
+    """
+    if not isinstance(name, str) or not _LOWERCASE_NAME_PATTERN.fullmatch(name):
+        raise ValueError(
+            f"{setting_name} must be lowercase letters, digits and _, got {name!r}"
+        )

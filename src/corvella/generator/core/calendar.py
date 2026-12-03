@@ -366,6 +366,8 @@ def _convert_eastern_to_utc(
         A `timestamp` column expression.
     """
     wall_clock_seconds = (
-        F.unix_date(eastern_date) * SECONDS_PER_DAY + seconds_after_midnight
+        # bigint, so dates from 2038 don't overflow a 32-bit int.
+        F.unix_date(eastern_date).cast("bigint") * SECONDS_PER_DAY
+        + seconds_after_midnight
     )
     return F.to_utc_timestamp(F.timestamp_seconds(wall_clock_seconds), EASTERN_TIME_ZONE)

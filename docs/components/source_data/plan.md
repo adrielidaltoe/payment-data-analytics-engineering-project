@@ -122,7 +122,7 @@ src/corvella/generator/
 │   ├── case_actions.py      Source 8
 │   ├── merchants.py         Source 9
 │   └── merchant_balances.py Source 10
-├── arrival.py               ArrivalPolicy and one class per delivery schedule
+├── arrival_policy.py        ArrivalPolicy and one class per delivery schedule
 ├── traps.py                 DataQualityTrap and one class per trap
 └── writers.py               FileWriter, JsonLinesWriter, CsvWriter
 
@@ -161,7 +161,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 **Phase B: delivery**
 
 - [x] **[8. File writers](tasks/08-file-writers.md).** `writers.py`: JSON Lines and CSV, file names from the arrival time, `arrival_date=` folders, amounts as strings in JSON, nulls written as the conventions say. Done when tests write and read back files in a temporary folder.
-- [ ] **9. Arrival policies.** `arrival.py`: hourly files, business-day files, network batches and next-day files, each with its lateness rule. Done when tests check the file times and the share of late files.
+- [x] **[9. Arrival policies](tasks/09-arrival-policies.md).** `arrival_policy.py`: hourly files, business-day files, network batches and next-day files, each with its lateness rule. Done when tests check the file times and the share of late files.
 - [ ] **10. Duplicate trap.** `traps.py`: the `DataQualityTrap` interface and `DuplicateResend` (an event sent again in a later file with the same ID). The other traps are added with their source. Done when tests check the rate and that the copy lands in a later file.
 - [ ] **11. Source generator base and factory.** `sources/base.py` and `sources/factory.py`. Done when a test runs a fake source through the four delivery steps of `SourceGenerator.run()`.
 
@@ -177,7 +177,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 - [ ] **19. Refunds.** `business_rules/refunds.py`: ordinary refunds after settlement, never more than the captured amount.
 - [ ] **20. Early alerts.** `business_rules/alerts.py`: alerts on sales 1 to 60 days old, the refunds they trigger (`reason = dispute_alert`), and which expired alerts later become chargebacks.
 - [ ] **21. Gateway refunds and early alerts sources (Sources 4 and 7).**
-- [ ] **22. Settlement source (Source 5).** Sale and refund lines, plus the adjustment trap and the late file trap.
+- [ ] **22. Settlement source (Source 5).** Sale and refund lines, plus the adjustment trap; the late file trap (SRC-T.4) is `BusinessDayFiles` from task 9, given a late share of 2%.
 - [ ] **23. Disputed sales.** `business_rules/disputes.py`: dispute probability (segment, tier, merchant factor, drift, portfolio trend), timing, amount and reason codes (read by a new `SeedReader` method for `reason_codes`), plus the chargebacks that follow expired alerts and the unmatched acquirer reference trap.
 - [ ] **24. First round outcomes and case timing.** Auto-accepted, accepted, expired (with where they stall) and fought, with the win rates by reason category.
 - [ ] **25. Pre-arbitration and arbitration.**
