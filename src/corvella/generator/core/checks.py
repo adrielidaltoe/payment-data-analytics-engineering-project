@@ -83,6 +83,26 @@ def check_column_type(
         )
 
 
+def check_share(value: float, setting_name: str) -> None:
+    """Check that a share is a number from 0 to 1.
+
+    Args:
+        value: The share to check, such as a late or resend share.
+        setting_name: The setting it comes from, for the message, such as
+            `late_share`.
+
+    Raises:
+        TypeError: If the share is not a number; `True` and `False` are
+            rejected too.
+        ValueError: If the share is not from 0 to 1, or is NaN.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise TypeError(f"{setting_name} must be a number, got {value!r}")
+    # Written so NaN, which fails every comparison, fails the check.
+    if not 0 <= value <= 1:
+        raise ValueError(f"{setting_name} must be from 0 to 1, got {value}")
+
+
 def check_lowercase_name(name: str, setting_name: str) -> None:
     """Check that a name holds only lowercase letters, digits and `_`.
 

@@ -6,6 +6,7 @@ from corvella.generator.core.checks import (
     check_column_type,
     check_lowercase_name,
     check_order_columns,
+    check_share,
     check_utc_session,
 )
 
@@ -117,3 +118,29 @@ class TestCheckLowercaseName:
         expected_message = "source_name must be lowercase letters, digits and _, got "
         with pytest.raises(ValueError, match=f"{expected_message}{shown_name}$"):
             check_lowercase_name(name, "source_name")
+
+
+class TestCheckShare:
+    """Tests of check_share."""
+
+    @pytest.mark.parametrize("share", [0, 0.0, 0.001, 1, 1.0])
+    def test_check_share_number_from_0_to_1_passes(self, share: float) -> None:
+        check_share(share, "resend_share")
+
+    @pytest.mark.parametrize(
+        ("share", "expected_error", "expected_message"),
+        [
+            (-0.1, ValueError, "resend_share must be from 0 to 1, got -0.1"),
+            (1.5, ValueError, "resend_share must be from 0 to 1, got 1.5"),
+            (float("nan"), ValueError, "resend_share must be from 0 to 1, got nan"),
+            ("0.5", TypeError, "resend_share must be a number, got '0.5'"),
+            (True, TypeError, "resend_share must be a number, got True"),
+            (None, TypeError, "resend_share must be a number, got None"),
+        ],
+        ids=["negative", "above_1", "nan", "text", "bool", "none"],
+    )
+    def test_check_share_invalid_share_raises_error(
+        self, share: float, expected_error: type[Exception], expected_message: str
+    ) -> None:
+        with pytest.raises(expected_error, match=f"{expected_message}$"):
+            check_share(share, "resend_share")

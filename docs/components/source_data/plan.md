@@ -123,7 +123,7 @@ src/corvella/generator/
 │   ├── merchants.py         Source 9
 │   └── merchant_balances.py Source 10
 ├── arrival_policy.py        ArrivalPolicy and one class per delivery schedule
-├── traps.py                 DataQualityTrap and one class per trap
+├── data_traps.py            DataQualityTrap and one class per trap
 └── writers.py               FileWriter, JsonLinesWriter, CsvWriter
 
 tests/generator/
@@ -162,7 +162,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 
 - [x] **[8. File writers](tasks/08-file-writers.md).** `writers.py`: JSON Lines and CSV, file names from the arrival time, `arrival_date=` folders, amounts as strings in JSON, nulls written as the conventions say. Done when tests write and read back files in a temporary folder.
 - [x] **[9. Arrival policies](tasks/09-arrival-policies.md).** `arrival_policy.py`: hourly files, business-day files, network batches and next-day files, each with its lateness rule. Done when tests check the file times and the share of late files.
-- [ ] **10. Duplicate trap.** `traps.py`: the `DataQualityTrap` interface and `DuplicateResend` (an event sent again in a later file with the same ID). The other traps are added with their source. Done when tests check the rate and that the copy lands in a later file.
+- [x] **[10. Duplicate trap](tasks/10-duplicate-trap.md).** `data_traps.py`: the `DataQualityTrap` interface and `DuplicateResend` (an event sent again in a later file with the same ID). The other traps are added with their source. Done when tests check the rate and that the copy lands in a later file.
 - [ ] **11. Source generator base and factory.** `sources/base.py` and `sources/factory.py`. Done when a test runs a fake source through the four delivery steps of `SourceGenerator.run()`.
 
 **Phase C: business rules and sources**
