@@ -1,6 +1,6 @@
 # Task 10: Duplicate trap
 
-**Status:** in progress · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#39](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/39) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -156,4 +156,7 @@ A row with a null ID stops the job: the random draws already refuse a null key (
 
 ## Result
 
-—
+- 26 pytest tests in `test_data_traps.py` pass locally and in CI (356 in the suite), with 100% line coverage of `data_traps.py`, `arrival_policy.py`, `core/checks.py` and `src/`. They name SRC-T.1, SRC-F.1, SRC-C.1 and SRC-C.4; the rule coverage command lists no unknown ID.
+- The rate test checks the spec's shares: 0.1% of gateway events and 0.5% of notifications are sent twice (100 copies expected, 70 to 130 accepted). Other tests check that a copy keeps every column but `arrival_ts`, lands in a later file 1 to 24 hours after its original, and is dropped after `end_date`.
+- `arrival_policy.py` exposes `get_file_time` and `time_column_type`, and shares `keep_arrivals_in_window` with the trap. `core/checks.py` gained `check_share` (moved from the arrival policy), with its tests.
+- Ruff, ruff format and mypy pass. No dbt changes, so CI only validated the bundle.
