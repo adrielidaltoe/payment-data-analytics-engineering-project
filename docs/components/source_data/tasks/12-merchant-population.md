@@ -1,6 +1,6 @@
 # Task 12: Merchant population
 
-**Status:** code written, in review · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#41](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/41) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -221,4 +221,8 @@ The existing tests that write a thresholds file into `tmp_path` also get a small
 
 ## Result
 
-—
+- 12 pytest tests in `test_merchants.py`, 7 new cases in `test_seed_reader.py` and `draw_normal` added to the random value tests pass locally and in CI (427 in the suite), with 100% line coverage of `src/`. They name SRC-9.3, SRC-9.4, SRC-R.1, SRC-C.9, SRC-C.12 and SRC-C.4; the rule coverage command lists no unknown ID.
+- On the spec scenario (seed 42): 1,150 merchants (300 live when payments start, 850 new); segments 42/20/20/18%; starting tiers 80% medium, 10% low, 11% high; the largest 10% of merchants hold 50% of the size weight, the largest one 2.4%.
+- `SeedReader` reads `merchant_categories` with a shared column check; `RandomValueGenerator` gained `draw_normal`, whose second uniform draw hashes `<salt>#1`.
+- Spec: SRC-9.3 (3 years before payments start, 20 account managers), SRC-9.4 (starting tier shares) and SRC-C.3 (largest scale, about 0.87). Plan: task 11's leftover `run()` references updated.
+- Ruff, ruff format and mypy pass. No dbt changes, so CI only validated the bundle.

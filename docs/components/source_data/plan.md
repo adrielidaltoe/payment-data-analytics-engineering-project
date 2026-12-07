@@ -167,7 +167,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 
 **Phase C: business rules and sources**
 
-- [ ] **12. Merchant population.** `business_rules/merchants.py`: about 1,150 merchants, segments and MCCs from the seed (read by a new `SeedReader` method for `merchant_categories`), onboarding dates over the window.
+- [x] **[12. Merchant population](tasks/12-merchant-population.md).** `business_rules/merchants.py`: about 1,150 merchants, segments and MCCs from the seed (read by a new `SeedReader` method for `merchant_categories`), onboarding dates over the window.
 - [ ] **13. Merchant timeline.** Tier, reserve and status changes, 2% backdated changes, the drifting merchants (picked and scheduled as in [Behaviors the generator must build in](spec.md#behaviors-the-generator-must-build-in)), Risk's late reaction and closures. Risk's reaction follows each merchant's planned drift, not the disputes actually generated, so merchants don't depend on disputes.
 - [ ] **14. Merchants source (Source 9).** Daily change extract, 05:00 UTC the next day.
 - [ ] **15. Payment volume and authorizations.** `business_rules/payments.py`: payments per merchant per day (growth, weekly pattern, season), card data, amounts, approvals, declines and risk engine blocks.
