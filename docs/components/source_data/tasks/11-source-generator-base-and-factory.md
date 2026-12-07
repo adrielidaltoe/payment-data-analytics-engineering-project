@@ -64,8 +64,10 @@ The factory passes in the delivery parts: `arrival_policy`, `traps` (a list, run
 
 ```python
 generator = factory.create("gateway_authorizations")
-source_table = generator.build_source_table({"payments": payments})  # steps 1 to 3, a lazy DataFrame
-written = generator.write_files(                            # step 4, one arrival month
+source_table = generator.build_source_table(
+    {"payments": payments}
+)  # steps 1 to 3, a lazy DataFrame
+written = generator.write_files(  # step 4, one arrival month
     source_table,
     output_folder=Path("/Volumes/.../source_history"),
     first_arrival_date=date(2026, 8, 1),
@@ -89,8 +91,8 @@ How the source table is kept between the two calls is task 29's choice (decision
 
 ```python
 factory = SourceGeneratorFactory(scenario, calendar)
-factory.get_source_names()          # ["gateway_authorizations", ...], sorted
-factory.create("merchants")         # the Source 9 generator, wired
+factory.get_source_names()  # ["gateway_authorizations", ...], sorted
+factory.create("merchants")  # the Source 9 generator, wired
 ```
 
 The factory holds a registry: a dict from source name to a builder function `(scenario, calendar) -> SourceGenerator`. Each builder creates the source's policy, traps and writer with the spec's settings. In this task the registry is **empty**: tasks 14 to 28 each add their source's builder. Tests pass their own registry with a fake source (the constructor takes an optional `builders` argument, defaulting to the real registry).
