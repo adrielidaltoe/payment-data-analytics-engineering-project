@@ -113,7 +113,7 @@ src/corvella/generator/
 │   ├── disputes.py          disputed sales, rounds, outcomes, case timing
 │   └── balances.py          daily balance, reserve and write-offs per merchant
 ├── sources/                 how each source system delivers what happened
-│   ├── base.py              SourceGenerator: select columns → assign arrival → apply traps → write
+│   ├── base.py              SourceGenerator: build_source_table (select → arrival → traps), write_files
 │   ├── factory.py           SourceGeneratorFactory: source name → generator with its strategies
 │   ├── gateway.py           authorizations, captures, voids, refunds (Sources 1 to 4)
 │   ├── settlement.py        Source 5
@@ -138,7 +138,7 @@ tests/generator/
 
 | Pattern | Where |
 | --- | --- |
-| Template Method | `SourceGenerator.run()` fixes the four delivery steps; each source writes only its column selection |
+| Template Method | `SourceGenerator` fixes the four delivery steps: `build_source_table` (select, arrival, traps), then `write_files` by arrival month; each source writes only how it selects its table |
 | Strategy | `ArrivalPolicy`, `DataQualityTrap` and `FileWriter`, passed into each source generator |
 | Factory | `SourceGeneratorFactory`, a registry that wires each source to its strategies |
 

@@ -20,7 +20,7 @@ These apply to every source unless its section says otherwise.
 | --- | --- |
 | **SRC-C.1 History window** | 24 months, from 2024-11-01 to 2026-10-31 (parameters `start_date`, `end_date`). The end date is the simulated "today": nothing arrives after it. |
 | **SRC-C.2 Warm-up** | Payments start 120 days before the window (from 2024-07-04; the `dispute_window_days` threshold), so disputes received in the first months link to payments that exist. Warm-up files are released with the first backfill batch. |
-| **SRC-C.3 Scale** | About 1% of Corvella Pay's volume (parameter `scale`, default 0.01) |
+| **SRC-C.3 Scale** | About 1% of Corvella Pay's volume (parameter `scale`, default 0.01). The merchant IDs number up to 99,999 merchants (SRC-C.12), so the scale can't go above about 0.87 over the spec window. |
 | **SRC-C.4 Reproducibility** | A fixed `seed` (default 42). The same parameters always produce identical files. Random values are derived from a hash of the record's key and the seed, not from `rand()`, so the output doesn't depend on how Spark partitions the data. |
 | **SRC-C.5 Time zone** | All timestamps are UTC, written as ISO 8601 with a `Z` suffix (`2026-08-14T15:32:07Z`). Business days, business hours and the ledger day follow US Eastern time; their UTC values are stored. |
 | **SRC-C.6 Business days** | Monday to Friday, US Eastern time. Bank holidays are ignored (simplification). |
@@ -362,8 +362,8 @@ Corvella Pay's own record of how each dispute was handled. When a chargeback not
 
 **Generation rules**
 
-- **SRC-9.3 Portfolio:** about 300 active merchants at the start of the warm-up and about 400 at the end of the window. About 1 merchant is onboarded per day (the business context's 100 a day at 1% scale) and about 0.9 close per day, so the history has roughly 1,150 merchants in total. Segment mix by merchant: e-commerce 40%, subscriptions 20%, restaurants 20%, retail 20%. Merchant size (share of payments) is skewed: the largest 10% of merchants process about half the volume.
-- **SRC-9.4 Risk tier and reserve:** low (reserve 0%), medium (5%) or high (10%). New merchants start at medium in most cases.
+- **SRC-9.3 Portfolio:** about 300 active merchants at the start of the warm-up and about 400 at the end of the window. About 1 merchant is onboarded per day (the business context's 100 a day at 1% scale) and about 0.9 close per day, so the history has roughly 1,150 merchants in total. The merchants live when payments start were onboarded over the 3 years before. Each merchant has one of 20 account managers (`acm_001` to `acm_020`), whatever the scale. Segment mix by merchant: e-commerce 40%, subscriptions 20%, restaurants 20%, retail 20%. Merchant size (share of payments) is skewed: the largest 10% of merchants process about half the volume.
+- **SRC-9.4 Risk tier and reserve:** low (reserve 0%), medium (5%) or high (10%). Every merchant starts at medium (80%), low (10%) or high (10%), whether it was live when payments start or onboarded later.
 - **SRC-9.5 Changes (type 2):** Risk reviews tiers weekly, on Mondays: each week about 1% of merchants move one tier up or down, and the reserve rate follows the tier. Segment and MCC change rarely (about 5 merchants over the whole history). Status moves to `suspended` or `closed` as described in "Behaviors" below.
 - **SRC-9.6 Corrections (type 1):** about 10 legal names get a typo fixed during the history, with no other attribute changing.
 - **SRC-9.7 Late-arriving dimension:** a new merchant's first payments happen on its onboarding date, but its record only arrives in the next morning's extract.

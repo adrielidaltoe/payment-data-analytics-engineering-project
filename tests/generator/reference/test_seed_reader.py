@@ -1,19 +1,44 @@
 import re
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from corvella.generator.reference.seed_reader import SeedReader
+from corvella.generator.reference.seed_reader import MerchantCategory, SeedReader
 
 HEADER = "threshold_name,value,valid_from,valid_to"
 
+CATEGORIES_HEADER = "mcc,description,segment"
+
+VALID_THRESHOLD_LINE = "watch_line,0.0075,2020-01-01,"
+
+VALID_CATEGORY_LINE = "5812,Eating Places and Restaurants,restaurants"
+
+
+def write_seed(
+    seeds_folder: Path, file_name: str, header: str, lines: tuple[str, ...]
+) -> None:
+    """Write a small seed file in `seeds_folder`."""
+    seed_text = "\n".join([header, *lines]) + "\n"
+    (seeds_folder / file_name).write_text(seed_text, encoding="utf-8")
+
 
 def write_thresholds_seed(seeds_folder: Path, *lines: str, header: str = HEADER) -> None:
-    """Write a small policy_thresholds seed in `seeds_folder`."""
-    seed_text = "\n".join([header, *lines]) + "\n"
-    (seeds_folder / "policy_thresholds.csv").write_text(seed_text, encoding="utf-8")
+    """Write a small policy_thresholds seed and a valid categories seed."""
+    write_seed(seeds_folder, "policy_thresholds.csv", header, lines)
+    write_seed(
+        seeds_folder, "merchant_categories.csv", CATEGORIES_HEADER, (VALID_CATEGORY_LINE,)
+    )
+
+
+def write_categories_seed(
+    seeds_folder: Path, *lines: str, header: str = CATEGORIES_HEADER
+) -> None:
+    """Write a small merchant_categories seed and a valid thresholds seed."""
+    write_seed(seeds_folder, "policy_thresholds.csv", HEADER, (VALID_THRESHOLD_LINE,))
+    write_seed(seeds_folder, "merchant_categories.csv", header, lines)
 
 
 @pytest.fixture
@@ -141,4 +166,65 @@ class TestSeedReader:
         )
 
         with pytest.raises(KeyError, match=r"is missing the columns \['valid_to'\]"):
+            SeedReader(tmp_path)
+
+    def test_get_merchant_categories_reads_real_seed(
+        self, real_seeds: SeedReader
+    ) -> None:
+        """SRC-R.1: the generator reads the MCCs from the same seed file as dbt."""
+        categories = real_seeds.get_merchant_categories()
+
+        assert len(categories) == 20
+        segment_counts = Counter(category.segment for category in categories)
+        assert segment_counts == {
+            "ecommerce": 5,
+            "subscriptions": 5,
+            "restaurants": 5,
+            "retail": 5,
+        }
+        assert (
+            MerchantCategory("5812", "Eating Places and Restaurants", "restaurants")
+            in categories
+        )
+
+    def test_create_merchant_categories_missing_columns_raises_error(
+        self, tmp_path: Path
+    ) -> None:
+        write_categories_seed(tmp_path, "5812,Restaurants", header="mcc,description")
+
+        with pytest.raises(
+            KeyError,
+            match=r"merchant_categories.csv is missing the columns \['segment'\]",
+        ):
+            SeedReader(tmp_path)
+
+    @pytest.mark.parametrize("mcc", ["581", "58A2", ""])
+    def test_create_invalid_mcc_raises_error(self, tmp_path: Path, mcc: str) -> None:
+        write_categories_seed(
+            tmp_path, VALID_CATEGORY_LINE, f"{mcc},Bakeries,restaurants"
+        )
+
+        with pytest.raises(
+            ValueError, match=re.escape(f"line 3: mcc {mcc!r} is not 4 digits")
+        ):
+            SeedReader(tmp_path)
+
+    @pytest.mark.parametrize(
+        ("seed_line", "missing_column"),
+        [("5462,Bakeries", "segment"), ("5462", "description")],
+    )
+    def test_create_category_row_with_missing_field_raises_error(
+        self, tmp_path: Path, seed_line: str, missing_column: str
+    ) -> None:
+        write_categories_seed(tmp_path, VALID_CATEGORY_LINE, seed_line)
+
+        with pytest.raises(
+            ValueError, match=re.escape(f"line 3: {missing_column} is missing")
+        ):
+            SeedReader(tmp_path)
+
+    def test_create_duplicate_mcc_raises_error(self, tmp_path: Path) -> None:
+        write_categories_seed(tmp_path, VALID_CATEGORY_LINE, "5812,Caterers,restaurants")
+
+        with pytest.raises(ValueError, match="mcc 5812 appears on lines 2 and 3"):
             SeedReader(tmp_path)
