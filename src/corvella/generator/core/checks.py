@@ -5,6 +5,7 @@ fast with the same message wherever the check runs.
 """
 
 import re
+from datetime import date, datetime
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import DataType
@@ -58,14 +59,16 @@ def check_order_columns(table: DataFrame, order_columns: list[str]) -> None:
 
 
 def check_column_type(
-    table: DataFrame, column_name: str, expected_type: type[DataType]
+    table: DataFrame, column_name: str, expected_type: type[DataType] | DataType
 ) -> None:
     """Check that a column is in the table and has the expected type.
 
     Args:
         table: The table that must hold the column.
         column_name: The column's name, such as `arrival_ts`.
-        expected_type: The column's Spark type, such as `TimestampType`.
+        expected_type: The column's Spark type. A type class, such as
+            `DecimalType`, accepts any of its forms (any precision); a full
+            type, such as `DecimalType(18, 2)`, must match exactly.
 
     Raises:
         KeyError: If the column is not in the table.
@@ -76,11 +79,54 @@ def check_column_type(
         raise KeyError(
             f"the table has no {column_name} column; its columns are {table.columns}"
         )
-    if not isinstance(column_types[column_name], expected_type):
+    column_type = column_types[column_name]
+    if isinstance(expected_type, DataType):
+        if column_type != expected_type:
+            raise TypeError(
+                f"{column_name} must be a {expected_type.simpleString()}, "
+                f"got {column_type.simpleString()}"
+            )
+        return
+    if not isinstance(column_type, expected_type):
         raise TypeError(
             f"{column_name} must be a {expected_type.typeName()}, "
-            f"got {column_types[column_name].simpleString()}"
+            f"got {column_type.simpleString()}"
         )
+
+
+def check_date(value: object, setting_name: str) -> None:
+    """Check that a value is a date, and not a `datetime`.
+
+    Args:
+        value: The value to check.
+        setting_name: The setting it comes from, for the message, such as
+            `start_date`.
+
+    Raises:
+        TypeError: If the value is not a `date`; a `datetime` is rejected too.
+    """
+    if not isinstance(value, date) or isinstance(value, datetime):
+        raise TypeError(
+            f"{setting_name} must be a date, got {value!r} of type {type(value).__name__}"
+        )
+
+
+def check_date_order(
+    first_date: date, last_date: date, first_name: str, last_name: str
+) -> None:
+    """Check that a period's first date is not after its last; they may be equal.
+
+    Args:
+        first_date: The period's first date.
+        last_date: The period's last date.
+        first_name: The first date's setting, for the message, such as `start_date`.
+        last_name: The last date's setting, for the message, such as `end_date`.
+
+    Raises:
+        ValueError: If `first_date` is after `last_date`.
+    """
+    if first_date > last_date:
+        raise ValueError(f"{first_name} {first_date} is after {last_name} {last_date}")
 
 
 def check_share(value: float, setting_name: str) -> None:

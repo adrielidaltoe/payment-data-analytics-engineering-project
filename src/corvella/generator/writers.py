@@ -9,6 +9,7 @@ and `CsvWriter` set the format (SRC-C.10, SRC-C.11).
 
 import shutil
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from pathlib import Path
 
 import pyspark.sql.functions as F
@@ -87,7 +88,7 @@ class FileWriter(ABC):
         table: DataFrame,
         source_folder: Path,
         file_prefix: str,
-        order_columns: list[str],
+        order_columns: Sequence[str],
     ) -> list[Path]:
         """Write the rows of `table` into one file per arrival hour.
 
@@ -102,7 +103,8 @@ class FileWriter(ABC):
             source_folder: The source's folder, such as `.../gateway_authorizations`.
             file_prefix: The start of each file name: lowercase letters, digits
                 and `_`.
-            order_columns: Columns that together identify each row, in sort order.
+            order_columns: Columns that together identify each row, in sort order;
+                a list or a tuple.
 
         Returns:
             The paths of the files written, sorted; empty if `table` has no rows.
@@ -119,17 +121,21 @@ class FileWriter(ABC):
         fraction of a second, or the same order values as another row of its
         file.
         """
+        # A list, so messages show the same text whether a list or tuple came in.
+        order_column_names = list(order_columns)
         check_utc_session(table.sparkSession)
         check_lowercase_name(file_prefix, "file_prefix")
-        _check_columns(table, order_columns)
+        _check_columns(table, order_column_names)
         file_rows = self._add_file_columns(table, file_prefix)
-        checked_rows = _check_rows(file_rows, table.columns, file_prefix, order_columns)
+        checked_rows = _check_rows(
+            file_rows, table.columns, file_prefix, order_column_names
+        )
         # Sorted on the original values, before they become text, so a decimal
         # sorts by number and arrival_ts can be an order column.
         sorted_rows = checked_rows.repartition(
             _ARRIVAL_DATE_PARTITION, _FILE_NAME_PARTITION
         ).sortWithinPartitions(
-            _ARRIVAL_DATE_PARTITION, _FILE_NAME_PARTITION, *order_columns
+            _ARRIVAL_DATE_PARTITION, _FILE_NAME_PARTITION, *order_column_names
         )
         formatted_rows = _format_values(sorted_rows, table)
         # One staging folder per source, so writers running at the same time

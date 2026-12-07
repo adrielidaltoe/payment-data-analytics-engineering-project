@@ -1,9 +1,14 @@
+import re
+from datetime import date, datetime
+
 import pytest
 from pyspark.sql import DataFrame, SparkSession
-from pyspark.sql.types import ArrayType, DateType, StringType
+from pyspark.sql.types import ArrayType, DateType, DecimalType, StringType
 
 from corvella.generator.core.checks import (
     check_column_type,
+    check_date,
+    check_date_order,
     check_lowercase_name,
     check_order_columns,
     check_share,
@@ -14,6 +19,15 @@ from corvella.generator.core.checks import (
 def build_table(spark: SparkSession) -> DataFrame:
     """Build a one-row table with the columns `row_key` and `event_ts`."""
     return spark.createDataFrame([("a", "2026-08-14")], "row_key string, event_ts string")
+
+
+def build_amount_table(
+    spark: SparkSession, amount_type: str = "decimal(18,2)"
+) -> DataFrame:
+    """Build a one-row table with an `amount` column of the given type."""
+    return spark.createDataFrame([("a",)], "row_key string").selectExpr(
+        "row_key", f"cast(10.5 as {amount_type}) as amount"
+    )
 
 
 class TestCheckUtcSession:
@@ -93,6 +107,67 @@ class TestCheckColumnType:
     ) -> None:
         with pytest.raises(TypeError, match="event_ts must be a array, got string"):
             check_column_type(build_table(spark), "event_ts", ArrayType)
+
+    def test_check_column_type_equal_full_type_passes(self, spark: SparkSession) -> None:
+        check_column_type(build_amount_table(spark), "amount", DecimalType(18, 2))
+
+    def test_check_column_type_other_precision_raises_error(
+        self, spark: SparkSession
+    ) -> None:
+        with pytest.raises(
+            TypeError,
+            match=re.escape("amount must be a decimal(18,2), got decimal(10,2)"),
+        ):
+            check_column_type(
+                build_amount_table(spark, "decimal(10,2)"), "amount", DecimalType(18, 2)
+            )
+
+
+class TestCheckDate:
+    """Tests of check_date."""
+
+    def test_check_date_date_passes(self) -> None:
+        check_date(date(2026, 8, 1), "first_arrival_date")
+
+    @pytest.mark.parametrize(
+        ("value", "type_name"),
+        [("2026-08-01", "str"), (datetime(2026, 8, 1), "datetime"), (None, "NoneType")],
+    )
+    def test_check_date_not_a_date_raises_error(
+        self, value: object, type_name: str
+    ) -> None:
+        with pytest.raises(
+            TypeError,
+            match=re.escape(
+                f"first_arrival_date must be a date, got {value!r} of type {type_name}"
+            ),
+        ):
+            check_date(value, "first_arrival_date")
+
+
+class TestCheckDateOrder:
+    """Tests of check_date_order."""
+
+    @pytest.mark.parametrize(
+        ("first_date", "last_date"),
+        [(date(2026, 8, 1), date(2026, 8, 31)), (date(2026, 8, 31), date(2026, 8, 31))],
+    )
+    def test_check_date_order_first_not_after_last_passes(
+        self, first_date: date, last_date: date
+    ) -> None:
+        check_date_order(first_date, last_date, "first_arrival_date", "last_arrival_date")
+
+    def test_check_date_order_first_after_last_raises_error(self) -> None:
+        with pytest.raises(
+            ValueError,
+            match="first_arrival_date 2026-09-01 is after last_arrival_date 2026-08-31",
+        ):
+            check_date_order(
+                date(2026, 9, 1),
+                date(2026, 8, 31),
+                "first_arrival_date",
+                "last_arrival_date",
+            )
 
 
 class TestCheckLowercaseName:
