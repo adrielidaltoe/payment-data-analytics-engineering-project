@@ -7,9 +7,11 @@ that needs it.
 """
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 from dateutil.relativedelta import relativedelta
+
+from corvella.generator.core.checks import check_date, check_date_order
 
 
 def _get_last_day_of_month(date_in_month: date) -> date:
@@ -100,10 +102,8 @@ class GenerationScenario:
                 the scale is not a number, or the seed or the dispute window is
                 not a whole number.
         """
-        for setting_name in ("start_date", "end_date"):
-            value = getattr(self, setting_name)
-            if not isinstance(value, date) or isinstance(value, datetime):
-                raise TypeError(_build_wrong_type_message(setting_name, "a date", value))
+        check_date(self.start_date, "start_date")
+        check_date(self.end_date, "end_date")
         if isinstance(self.scale, bool) or not isinstance(self.scale, int | float):
             raise TypeError(_build_wrong_type_message("scale", "a number", self.scale))
         for setting_name in ("seed", "dispute_window_days"):
@@ -117,14 +117,11 @@ class GenerationScenario:
         """Check that the settings make sense together.
 
         Raises:
-            ValueError: If the window is empty or not whole months, the scale is
-                not above 0 and at most 1, the seed is negative, or the dispute
-                window is not above 0.
+            ValueError: If the window starts after it ends or is not whole months
+                (so it can't be a single day), the scale is not above 0 and at
+                most 1, the seed is negative, or the dispute window is not above 0.
         """
-        if self.start_date >= self.end_date:
-            raise ValueError(
-                f"start_date {self.start_date} must be before end_date {self.end_date}"
-            )
+        check_date_order(self.start_date, self.end_date, "start_date", "end_date")
         if self.start_date.day != 1:
             raise ValueError(f"start_date {self.start_date} must be the 1st of a month")
         if self.end_date != _get_last_day_of_month(self.end_date):

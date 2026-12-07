@@ -43,26 +43,22 @@ class TestGenerationScenario:
 
         assert scenario.payments_start == expected_payments_start
 
-    @pytest.mark.parametrize(
-        ("start_date", "end_date"),
-        [
-            (date(2026, 11, 1), date(2026, 10, 31)),
-            (date(2026, 10, 31), date(2026, 10, 31)),
-        ],
-    )
-    def test_create_start_not_before_end_raises_error(
-        self, start_date: date, end_date: date
-    ) -> None:
+    def test_create_start_after_end_raises_error(self) -> None:
         with pytest.raises(
-            ValueError, match=f"start_date {start_date} must be before end_date"
+            ValueError, match="start_date 2026-11-01 is after end_date 2026-10-31"
         ):
-            create_scenario(start_date=start_date, end_date=end_date)
+            create_scenario(start_date=date(2026, 11, 1), end_date=date(2026, 10, 31))
 
     def test_create_window_not_whole_months_raises_error(self) -> None:
         with pytest.raises(
             ValueError, match="start_date 2024-11-02 must be the 1st of a month"
         ):
             create_scenario(start_date=date(2024, 11, 2))
+        # Equal dates pass the order check, but can't be a whole month.
+        with pytest.raises(
+            ValueError, match="start_date 2026-10-31 must be the 1st of a month"
+        ):
+            create_scenario(start_date=date(2026, 10, 31), end_date=date(2026, 10, 31))
         with pytest.raises(
             ValueError, match="end_date 2026-10-30 must be the last day of a month"
         ):
