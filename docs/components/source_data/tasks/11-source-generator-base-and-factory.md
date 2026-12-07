@@ -1,6 +1,6 @@
 # Task 11: Source generator base and factory
 
-**Status:** code written, in review · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#40](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/40) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -206,4 +206,7 @@ There is one table per test file, as each module has its own tests.
 
 ## Result
 
-—
+- 29 pytest tests in `tests/generator/sources/` pass locally and in CI (393 in the suite), with 100% line coverage of `sources/base.py`, `sources/factory.py` and `src/`. They name SRC-F.3, SRC-T.1 and SRC-C.4; the rule coverage command lists no unknown ID.
+- A fake source runs through the four delivery steps: `build_source_table` (select, arrival, traps) once, then `write_files` for August and September. A copy resent across the month boundary is written by September's call, and every row lands in exactly one file.
+- `core/checks.py` gained `check_date` and `check_date_order` (moved from the scenario), and `check_column_type` takes a full type such as `DecimalType(18, 2)`, with their tests. `FileWriter.write` takes any sequence of order columns.
+- Ruff, ruff format (including the code in Markdown files) and mypy pass. No dbt changes, so CI only validated the bundle.
