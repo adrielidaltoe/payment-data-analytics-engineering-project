@@ -113,7 +113,7 @@ src/corvella/generator/
 │   ├── disputes.py          disputed sales, rounds, outcomes, case timing
 │   └── balances.py          daily balance, reserve and write-offs per merchant
 ├── sources/                 how each source system delivers what happened
-│   ├── base.py              SourceGenerator: select columns → assign arrival → apply traps → write
+│   ├── base.py              SourceGenerator: build_source_table (select → arrival → traps), write_files
 │   ├── factory.py           SourceGeneratorFactory: source name → generator with its strategies
 │   ├── gateway.py           authorizations, captures, voids, refunds (Sources 1 to 4)
 │   ├── settlement.py        Source 5
@@ -138,7 +138,7 @@ tests/generator/
 
 | Pattern | Where |
 | --- | --- |
-| Template Method | `SourceGenerator.run()` fixes the four delivery steps; each source writes only its column selection |
+| Template Method | `SourceGenerator` fixes the four delivery steps: `build_source_table` (select, arrival, traps), then `write_files` by arrival month; each source writes only how it selects its table |
 | Strategy | `ArrivalPolicy`, `DataQualityTrap` and `FileWriter`, passed into each source generator |
 | Factory | `SourceGeneratorFactory`, a registry that wires each source to its strategies |
 
@@ -167,7 +167,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 
 **Phase C: business rules and sources**
 
-- [ ] **12. Merchant population.** `business_rules/merchants.py`: about 1,150 merchants, segments and MCCs from the seed (read by a new `SeedReader` method for `merchant_categories`), onboarding dates over the window.
+- [x] **[12. Merchant population](tasks/12-merchant-population.md).** `business_rules/merchants.py`: about 1,150 merchants, segments and MCCs from the seed (read by a new `SeedReader` method for `merchant_categories`), onboarding dates over the window.
 - [ ] **13. Merchant timeline.** Tier, reserve and status changes, 2% backdated changes, the drifting merchants (picked and scheduled as in [Behaviors the generator must build in](spec.md#behaviors-the-generator-must-build-in)), Risk's late reaction and closures. Risk's reaction follows each merchant's planned drift, not the disputes actually generated, so merchants don't depend on disputes.
 - [ ] **14. Merchants source (Source 9).** Daily change extract, 05:00 UTC the next day.
 - [ ] **15. Payment volume and authorizations.** `business_rules/payments.py`: payments per merchant per day (growth, weekly pattern, season), card data, amounts, approvals, declines and risk engine blocks.

@@ -1,11 +1,14 @@
 """Reads the dbt seeds, so the generator uses the same reference data as dbt (SRC-R.1).
 
-For now it reads `policy_thresholds`: Corvella Pay's policy values and the card
-networks' limits, each valid over a period of dates. The other seeds are added
-by the tasks that use them.
+It reads `policy_thresholds` (Corvella Pay's policy values and the card
+networks' limits, each valid over a period of dates) and `merchant_categories`
+(the MCCs merchants are given, by segment). `reason_codes` is added by the task
+that uses it.
 """
 
 import csv
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -13,6 +16,27 @@ from pathlib import Path
 
 THRESHOLDS_FILE_NAME = "policy_thresholds.csv"
 THRESHOLD_COLUMNS = ("threshold_name", "value", "valid_from", "valid_to")
+CATEGORIES_FILE_NAME = "merchant_categories.csv"
+CATEGORY_COLUMNS = ("mcc", "description", "segment")
+
+_MCC_PATTERN = re.compile(r"[0-9]{4}")
+"""A merchant category code: exactly four digits, kept as text."""
+
+
+@dataclass(frozen=True)
+class MerchantCategory:
+    """One row of the `merchant_categories` seed.
+
+    Attributes:
+        mcc: The four-digit merchant category code, such as `5812`.
+        description: The category's standard name.
+        segment: The merchant segment the category belongs to, such as
+            `restaurants`.
+    """
+
+    mcc: str
+    description: str
+    segment: str
 
 
 @dataclass(frozen=True)
@@ -62,11 +86,19 @@ class SeedReader:
 
         Raises:
             KeyError: If a seed file lacks any of its expected columns.
-            ValueError: If a value is not a number or a date is not `YYYY-MM-DD`.
+            ValueError: If a threshold's value is not a number, a date is not
+                `YYYY-MM-DD`, an MCC is not four digits or appears twice.
         """
         self._threshold_rows_by_name = _group_rows_by_name(
             _read_threshold_rows(seeds_folder / THRESHOLDS_FILE_NAME)
         )
+        self._merchant_categories = _read_merchant_categories(
+            seeds_folder / CATEGORIES_FILE_NAME
+        )
+
+    def get_merchant_categories(self) -> tuple[MerchantCategory, ...]:
+        """Return the rows of the `merchant_categories` seed, in file order."""
+        return self._merchant_categories
 
     def get_threshold_value(self, name: str, on_date: date) -> Decimal:
         """Return the value of a threshold that applies on a date.
@@ -151,18 +183,92 @@ def _read_threshold_rows(thresholds_path: Path) -> list[_ThresholdRow]:
     """
     with thresholds_path.open(newline="", encoding="utf-8") as thresholds_file:
         reader = csv.DictReader(thresholds_file)
-        missing_columns = [
-            column
-            for column in THRESHOLD_COLUMNS
-            if column not in (reader.fieldnames or [])
-        ]
-        if missing_columns:
-            raise KeyError(f"{thresholds_path} is missing the columns {missing_columns}")
+        _check_seed_columns(reader, THRESHOLD_COLUMNS, thresholds_path)
         # Line 1 is the header, so the first row is on line 2.
         return [
             _parse_threshold_row(row, f"{thresholds_path} line {line_number}")
             for line_number, row in enumerate(reader, start=2)
         ]
+
+
+def _read_merchant_categories(categories_path: Path) -> tuple[MerchantCategory, ...]:
+    """Read and check every row of the `merchant_categories` seed.
+
+    Args:
+        categories_path: Path of the seed's CSV file.
+
+    Returns:
+        The rows, in file order.
+
+    Raises:
+        KeyError: If the file lacks any of the expected columns.
+        ValueError: If a row lacks a value, an MCC is not four digits, or an MCC
+            appears on two rows.
+    """
+    with categories_path.open(newline="", encoding="utf-8") as categories_file:
+        reader = csv.DictReader(categories_file)
+        _check_seed_columns(reader, CATEGORY_COLUMNS, categories_path)
+        categories: list[MerchantCategory] = []
+        line_by_mcc: dict[str, int] = {}
+        # Line 1 is the header, so the first row is on line 2.
+        for line_number, row in enumerate(reader, start=2):
+            location = f"{categories_path} line {line_number}"
+            _check_row_complete(row, CATEGORY_COLUMNS, location)
+            mcc = row["mcc"]
+            if not _MCC_PATTERN.fullmatch(mcc):
+                raise ValueError(f"{location}: mcc {mcc!r} is not 4 digits")
+            if mcc in line_by_mcc:
+                raise ValueError(
+                    f"{categories_path}: mcc {mcc} appears on lines "
+                    f"{line_by_mcc[mcc]} and {line_number}"
+                )
+            line_by_mcc[mcc] = line_number
+            categories.append(
+                MerchantCategory(
+                    mcc=mcc, description=row["description"], segment=row["segment"]
+                )
+            )
+    return tuple(categories)
+
+
+def _check_seed_columns(
+    reader: csv.DictReader[str], expected_columns: Sequence[str], seed_path: Path
+) -> None:
+    """Check that a seed file's header has every expected column.
+
+    Args:
+        reader: The reader of the seed file, which has read its header.
+        expected_columns: The columns the seed must have.
+        seed_path: Path of the seed file, for the message.
+
+    Raises:
+        KeyError: If any expected column is missing.
+    """
+    missing_columns = [
+        column for column in expected_columns if column not in (reader.fieldnames or [])
+    ]
+    if missing_columns:
+        raise KeyError(f"{seed_path} is missing the columns {missing_columns}")
+
+
+def _check_row_complete(
+    row: dict[str, str], expected_columns: Sequence[str], location: str
+) -> None:
+    """Check that a CSV row has a field for every expected column.
+
+    A row with fewer fields than the header gets `None` for the missing ones.
+
+    Args:
+        row: The row's values by column name.
+        expected_columns: The columns the row must have.
+        location: The file and line of the row, for the message.
+
+    Raises:
+        ValueError: If a column has no field on the row.
+    """
+    for column in expected_columns:
+        if row.get(column) is None:
+            raise ValueError(f"{location}: {column} is missing")
 
 
 def _parse_threshold_row(row: dict[str, str], location: str) -> _ThresholdRow:

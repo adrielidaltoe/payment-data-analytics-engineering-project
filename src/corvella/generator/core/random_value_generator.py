@@ -1,9 +1,10 @@
 """Random values that come out the same on every run, however Spark splits the data.
 
 `RandomValueGenerator` hashes a record's key with the run's seed and a salt naming
-the choice, then shapes the hash into a uniform number, a whole number in a range
-or a weighted choice (SRC-C.4). Spark's `rand()` is not used: it gives each
-partition its own sequence, so a record's value would depend on the partitioning.
+the choice, then shapes the hash into a uniform number, a whole number in a range,
+a weighted choice or a normal number (SRC-C.4). Spark's `rand()` is not used: it
+gives each partition its own sequence, so a record's value would depend on the
+partitioning.
 """
 
 import itertools
@@ -151,19 +152,62 @@ class RandomValueGenerator:
         # A single choice still goes through the hash, so a null key stops the job.
         return F.when(unit_value.isNotNull(), picked_choice)
 
-    def _draw_unit(self, key: ColumnNames, salt: str) -> Column:
+    def draw_normal(
+        self, key: ColumnNames, salt: str, mean: float, standard_deviation: float
+    ) -> Column:
+        """Draw a number from a normal (bell-shaped) distribution.
+
+        Two independent uniform draws of the same key and salt are turned into
+        a normal one with the Box-Muller method. The exponential of the result
+        is log-normal, such as a merchant's size or a payment's amount.
+
+        Args:
+            key: The column, or columns, that identify the record.
+            salt: A label naming the choice, such as `"merchant_size"`.
+            mean: The distribution's mean.
+            standard_deviation: The distribution's standard deviation, above 0.
+
+        Returns:
+            A `double` column expression.
+
+        Raises:
+            ValueError: If the key or the salt is empty, `mean` or
+                `standard_deviation` is not finite, or `standard_deviation` is
+                not above 0.
+            TypeError: If a key column name or the salt is not a string.
+        """
+        # NaN fails every comparison, so it would pass the `<= 0` check.
+        if not (math.isfinite(mean) and math.isfinite(standard_deviation)):
+            raise ValueError(
+                "mean and standard_deviation must be finite, "
+                f"got mean={mean}, standard_deviation={standard_deviation}"
+            )
+        if standard_deviation <= 0:
+            raise ValueError(
+                f"standard_deviation must be above 0, got {standard_deviation}"
+            )
+        # 1 - unit is above 0, so its logarithm is always defined.
+        radius = F.sqrt(F.lit(-2.0) * F.log(F.lit(1.0) - self._draw_unit(key, salt)))
+        angle = F.lit(2 * math.pi) * self._draw_unit(key, salt, draw_number=1)
+        return F.lit(mean) + F.lit(standard_deviation) * radius * F.cos(angle)
+
+    def _draw_unit(self, key: ColumnNames, salt: str, draw_number: int = 0) -> Column:
         """Draw a number from 0 up to, but not including, 1.
 
         Args:
             key: The column, or columns, that identify the record.
             salt: A label naming the choice.
+            draw_number: Which of several independent draws of the same key and
+                salt this is; 0 for the first.
 
         Returns:
             A `double` column expression.
         """
-        return self._draw_hash_bits(key, salt) / F.lit(_HASH_RANGE)
+        return self._draw_hash_bits(key, salt, draw_number) / F.lit(_HASH_RANGE)
 
-    def _draw_hash_bits(self, key: ColumnNames, salt: str) -> Column:
+    def _draw_hash_bits(
+        self, key: ColumnNames, salt: str, draw_number: int = 0
+    ) -> Column:
         """Hash the seed, the salt and the key columns, and keep 53 bits of the hash.
 
         A row with a null key column stops the job: Spark hashes every null to
@@ -172,6 +216,10 @@ class RandomValueGenerator:
         Args:
             key: The column, or columns, that identify the record.
             salt: A label naming the choice.
+            draw_number: Which of several independent draws of the same key and
+                salt this is. A later draw hashes `<salt>#<draw_number>` in place
+                of the salt; the first (0) hashes the salt alone, so it keeps the
+                values of the draws made before this argument.
 
         Returns:
             A `bigint` column expression from 0 up to, but not including, 2**53.
@@ -182,7 +230,9 @@ class RandomValueGenerator:
         """
         key_columns = _read_key_columns(key)
         _check_salt(salt)
-        hash_value = F.xxhash64(F.lit(self._seed), F.lit(salt), *key_columns)
+        # Inside the salt text, so no key column value can stand in for it.
+        hashed_salt = f"{salt}#{draw_number}" if draw_number else salt
+        hash_value = F.xxhash64(F.lit(self._seed), F.lit(hashed_salt), *key_columns)
         hash_bits = hash_value.bitwiseAND(F.lit(_HASH_MASK))
         checked_bits = hash_bits
         for column_name in reversed(key_columns):

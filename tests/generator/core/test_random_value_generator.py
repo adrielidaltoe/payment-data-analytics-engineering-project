@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable
 from datetime import date
 
@@ -25,6 +26,9 @@ DRAW_MAKERS: dict[str, DrawMaker] = {
     "choose_weighted": lambda generator, key, salt: generator.choose_weighted(
         key, salt, {"51": 50, "05": 30, "91": 20}
     ),
+    "draw_normal": lambda generator, key, salt: generator.draw_normal(
+        key, salt, mean=0.0, standard_deviation=1.0
+    ),
 }
 """One draw per method, for the tests that run on each method."""
 
@@ -32,6 +36,7 @@ MIN_DIFFERENT_SHARES = {
     "draw_uniform": 0.99,
     "draw_integer": 0.90,
     "choose_weighted": 0.40,
+    "draw_normal": 0.99,
 }
 """Share of values that must differ when the seed or salt changes. Methods with few
 possible values repeat a value by chance more often: 1 in 30 integers, about 4 in 10
@@ -400,3 +405,51 @@ class TestRandomValueGenerator:
             SparkRuntimeException, match="key column payment_id is null for salt 'reason'"
         ):
             payments_with_null.select(draw).collect()
+
+    def test_draw_normal_matches_mean_and_spread(
+        self, spark: SparkSession, generator: RandomValueGenerator
+    ) -> None:
+        draws = spark.range(100_000).select(
+            generator.draw_normal("id", "amount", 3.0, 1.5).alias("value")
+        )
+
+        summary = draws.select(
+            F.mean("value").alias("mean"),
+            F.stddev("value").alias("spread"),
+            F.mean((F.abs(F.col("value") - 3.0) <= 1.5).cast("int")).alias("within_one"),
+        ).first()
+
+        assert summary is not None
+        assert summary["mean"] == pytest.approx(3.0, abs=0.02)
+        assert summary["spread"] == pytest.approx(1.5, rel=0.02)
+        # A normal distribution holds 68.3% of its values within one deviation.
+        assert summary["within_one"] == pytest.approx(0.683, abs=0.01)
+
+    @pytest.mark.parametrize(
+        ("mean", "standard_deviation", "expected_message"),
+        [
+            (0.0, 0.0, "standard_deviation must be above 0, got 0.0"),
+            (0.0, -1.0, "standard_deviation must be above 0, got -1.0"),
+            (
+                float("nan"),
+                1.0,
+                "mean and standard_deviation must be finite, "
+                "got mean=nan, standard_deviation=1.0",
+            ),
+            (
+                0.0,
+                float("inf"),
+                "mean and standard_deviation must be finite, "
+                "got mean=0.0, standard_deviation=inf",
+            ),
+        ],
+    )
+    def test_draw_normal_invalid_arguments_raise_error(
+        self,
+        generator: RandomValueGenerator,
+        mean: float,
+        standard_deviation: float,
+        expected_message: str,
+    ) -> None:
+        with pytest.raises(ValueError, match=re.escape(expected_message)):
+            generator.draw_normal("payment_id", "amount", mean, standard_deviation)
