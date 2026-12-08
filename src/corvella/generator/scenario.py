@@ -6,8 +6,10 @@ whoever creates it passes every setting in, and it is then passed to every class
 that needs it.
 """
 
+import math
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from dateutil.relativedelta import relativedelta
 
@@ -139,6 +141,30 @@ class GenerationScenario:
     def payments_start(self) -> date:
         """The day payments start: `dispute_window_days` before the window (SRC-C.2)."""
         return self.start_date - timedelta(days=self.dispute_window_days)
+
+    def scale_count(self, full_scale_count: float) -> int:
+        """Scale a count at Corvella Pay's real size down to this run, rounded half up.
+
+        Python's `round` sends a half to the even number, so 0.5 would give 0;
+        here it gives 1. For example, 500 at a scale of 0.01 gives 5.
+
+        Args:
+            full_scale_count: The count at full scale, 0 or more.
+
+        Returns:
+            `full_scale_count` times `scale`, rounded to the nearest whole number.
+
+        Raises:
+            ValueError: If `full_scale_count` is negative or not finite.
+        """
+        if not math.isfinite(full_scale_count) or full_scale_count < 0:
+            raise ValueError(
+                f"full_scale_count must be a finite number, 0 or more, "
+                f"got {full_scale_count}"
+            )
+        # Decimal keeps 50 x 0.29 at exactly 14.5; in floats it is 14.4999...
+        scaled_count = Decimal(str(full_scale_count)) * Decimal(str(self.scale))
+        return int(scaled_count.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
     def sale_months(self) -> list[SaleMonth]:
         """List the months the business rules generate, one at a time.

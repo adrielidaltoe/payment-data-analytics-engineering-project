@@ -368,6 +368,7 @@ Corvella Pay's own record of how each dispute was handled. When a chargeback not
 - **SRC-9.6 Corrections (type 1):** about 10 legal names get a typo fixed during the history, with no other attribute changing.
 - **SRC-9.7 Late-arriving dimension:** a new merchant's first payments happen on its onboarding date, but its record only arrives in the next morning's extract.
 - **SRC-9.8 Backdated changes:** 2% of changes appear in an extract 1 to 3 days after their `updated_at`.
+- **SRC-9.9 Initial extract:** the merchants live when payments start are delivered once, in an initial extract dated the day before `payments_start`. It has one row per merchant, with its attributes on that day and its real onboarding time as `updated_at`. From `payments_start` on, the daily change extract of SRC-9.1 delivers only merchants created or changed that day.
 
 ## Source 10: Merchant balances (internal ledger)
 
