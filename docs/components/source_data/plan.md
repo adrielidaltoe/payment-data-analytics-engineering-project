@@ -23,7 +23,7 @@ flowchart TD
     end
 
     subgraph rules["Phase C: business rules (business_rules/)"]
-        merchants["12–13 · merchants<br/>once, for the whole window"]
+        merchants["12–13b · merchants<br/>once, for the whole window"]
         subgraph by_sale_month["one sale month at a time"]
             payments["15–16 · payments"]
             refunds["19 · refunds"]
@@ -168,7 +168,8 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 **Phase C: business rules and sources**
 
 - [x] **[12. Merchant population](tasks/12-merchant-population.md).** `business_rules/merchants.py`: about 1,150 merchants, segments and MCCs from the seed (read by a new `SeedReader` method for `merchant_categories`), onboarding dates over the window.
-- [ ] **13. Merchant timeline.** Tier, reserve and status changes, 2% backdated changes, the drifting merchants (picked and scheduled as in [Behaviors the generator must build in](spec.md#behaviors-the-generator-must-build-in)), Risk's late reaction and closures. Risk's reaction follows each merchant's planned drift, not the disputes actually generated, so merchants don't depend on disputes.
+- [x] **[13. Merchant timeline](tasks/13-merchant-timeline.md).** The version history of every merchant: weekly tier reviews with the reserve following the tier, closures, segment and MCC changes, typo fixes, 2% backdated changes, and the first extract of the merchants live when payments start.
+- [ ] **13b. Drifting merchants.** The drifting merchants, picked and scheduled as in [Behaviors the generator must build in](spec.md#behaviors-the-generator-must-build-in), Risk's late tier raise, and the third of them suspended then closed, added to task 13's versions. Risk's reaction follows each merchant's planned drift, not the disputes actually generated, so merchants don't depend on disputes.
 - [ ] **14. Merchants source (Source 9).** Daily change extract, 05:00 UTC the next day.
 - [ ] **15. Payment volume and authorizations.** `business_rules/payments.py`: payments per merchant per day (growth, weekly pattern, season), card data, amounts, approvals, declines and risk engine blocks.
 - [ ] **16. Payment paths and settlement.** Capture, void, expiry, batches closed at 23:00 US Eastern, settlement date, fees and acquirer reference. Payments start only after their merchant exists in the KYC data (with the first-day trap) and stop when it closes.

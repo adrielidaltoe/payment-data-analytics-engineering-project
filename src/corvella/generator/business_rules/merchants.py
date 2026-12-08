@@ -7,7 +7,6 @@ What happens to the merchants later (tier reviews, closures, drift) is built
 from this table by the merchant timeline.
 """
 
-import math
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
@@ -15,6 +14,7 @@ from decimal import Decimal
 import pyspark.sql.functions as F
 from dateutil.relativedelta import relativedelta
 from pyspark.sql import Column, DataFrame, SparkSession, Window
+from pyspark.sql.types import DataType, DateType, DecimalType, DoubleType, StringType
 
 from corvella.generator.core.identifiers import IdFactory, NumberedPrefix
 from corvella.generator.core.random_value_generator import RandomValueGenerator
@@ -85,18 +85,21 @@ NAME_NOUNS_BY_SEGMENT = {
 NAME_SUFFIXES = ("Co.", "Inc.", "LLC")
 """Last word of a legal name."""
 
-MERCHANT_COLUMNS = (
-    "merchant_id",
-    "onboarding_date",
-    "segment",
-    "mcc",
-    "starting_risk_tier",
-    "starting_reserve_rate",
-    "account_manager_id",
-    "legal_name",
-    "contact_email",
-    "size_weight",
-)
+MERCHANT_COLUMN_TYPES: dict[str, DataType] = {
+    "merchant_id": StringType(),
+    "onboarding_date": DateType(),
+    "segment": StringType(),
+    "mcc": StringType(),
+    "starting_risk_tier": StringType(),
+    "starting_reserve_rate": DecimalType(5, 4),
+    "account_manager_id": StringType(),
+    "legal_name": StringType(),
+    "contact_email": StringType(),
+    "size_weight": DoubleType(),
+}
+"""The columns of the merchants table, in order, with their Spark types."""
+
+MERCHANT_COLUMNS = tuple(MERCHANT_COLUMN_TYPES)
 """The columns of the merchants table, in order."""
 
 _DRAW_INDEX_COLUMN = "merchant_draw_index"
@@ -131,7 +134,7 @@ class MerchantPopulation:
                 than `mer_` IDs hold.
         """
         self._scenario = scenario
-        self._mccs_by_segment = _group_mccs_by_segment(merchant_categories)
+        self._mccs_by_segment = group_mccs_by_segment(merchant_categories)
         self._random_values = RandomValueGenerator(scenario)
         self._id_factory = IdFactory()
         largest_number = 10**NumberedPrefix.MERCHANT.width - 1
@@ -144,17 +147,15 @@ class MerchantPopulation:
 
     def count_merchants_at_start(self) -> int:
         """Count the merchants already live when payments start (300 at 1%)."""
-        return _round_half_up(FULL_SCALE_MERCHANTS_AT_START * self._scenario.scale)
+        return self._scenario.scale_count(FULL_SCALE_MERCHANTS_AT_START)
 
     def count_new_merchants(self) -> int:
         """Count the merchants onboarded once payments start (850 at 1%).
 
         About one a day at 1%, over the days from `payments_start` to `end_date`.
         """
-        return _round_half_up(
-            FULL_SCALE_NEW_MERCHANTS_PER_DAY
-            * self._scenario.scale
-            * self._count_payment_days()
+        return self._scenario.scale_count(
+            FULL_SCALE_NEW_MERCHANTS_PER_DAY * self._count_payment_days()
         )
 
     def build_merchants(self, spark: SparkSession) -> DataFrame:
@@ -281,18 +282,14 @@ class MerchantPopulation:
         Returns:
             `merchants` with `starting_risk_tier` and `starting_reserve_rate`.
         """
-        tier = F.col("starting_risk_tier")
-        reserve_rate = F.lit(None).cast("decimal(5,4)")
-        for tier_name, tier_reserve_rate in RESERVE_RATE_BY_TIER.items():
-            reserve_rate = F.when(
-                tier == tier_name, F.lit(tier_reserve_rate).cast("decimal(5,4)")
-            ).otherwise(reserve_rate)
         return merchants.withColumn(
             "starting_risk_tier",
             self._random_values.choose_weighted(
                 "merchant_id", "merchant_starting_tier", STARTING_TIER_SHARES
             ),
-        ).withColumn("starting_reserve_rate", reserve_rate)
+        ).withColumn(
+            "starting_reserve_rate", build_reserve_rate(F.col("starting_risk_tier"))
+        )
 
     def _add_account_manager_and_contact(self, merchants: DataFrame) -> DataFrame:
         """Draw each merchant's account manager and legal name, and build its email.
@@ -373,7 +370,7 @@ class MerchantPopulation:
         )
 
 
-def _group_mccs_by_segment(
+def group_mccs_by_segment(
     merchant_categories: Sequence[MerchantCategory],
 ) -> dict[str, list[str]]:
     """Group the seed's MCCs by segment, checking every segment has some.
@@ -402,6 +399,23 @@ def _group_mccs_by_segment(
     return mccs_by_segment
 
 
+def build_reserve_rate(risk_tier: Column) -> Column:
+    """Build the reserve rate of a risk tier (SRC-9.4).
+
+    Args:
+        risk_tier: Column of risk tiers, `low`, `medium` or `high`.
+
+    Returns:
+        A `decimal(5,4)` column expression; null for any other tier.
+    """
+    reserve_rate = F.lit(None).cast("decimal(5,4)")
+    for tier_name, tier_reserve_rate in RESERVE_RATE_BY_TIER.items():
+        reserve_rate = F.when(
+            risk_tier == tier_name, F.lit(tier_reserve_rate).cast("decimal(5,4)")
+        ).otherwise(reserve_rate)
+    return reserve_rate
+
+
 def _add_days(start: date, day_offset: Column) -> Column:
     """Add a column of whole days to a fixed date.
 
@@ -413,17 +427,3 @@ def _add_days(start: date, day_offset: Column) -> Column:
         A `date` column expression.
     """
     return F.date_add(F.lit(start), day_offset.cast("int"))
-
-
-def _round_half_up(value: float) -> int:
-    """Round a count to the nearest whole number, a half going up.
-
-    Python's `round` sends a half to the even number, so 0.5 would give 0.
-
-    Args:
-        value: The count to round, 0 or more.
-
-    Returns:
-        The rounded count.
-    """
-    return math.floor(value + 0.5)

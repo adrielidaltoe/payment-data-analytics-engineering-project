@@ -134,3 +134,37 @@ class TestGenerationScenario:
         assert len(months) == 28
         for previous, following in pairwise(months):
             assert following.first_day == previous.last_day + timedelta(days=1)
+
+    @pytest.mark.parametrize(
+        ("scale", "full_scale_count", "expected_count"),
+        [
+            (0.01, 500, 5),
+            (0.01, 30_000, 300),
+            (0.001, 500, 1),
+            (0.001, 499, 0),
+            (0.01, 0, 0),
+            (0.29, 50, 15),
+        ],
+    )
+    def test_scale_count_rounds_half_up(
+        self, scale: float, full_scale_count: float, expected_count: int
+    ) -> None:
+        """SRC-C.3: a full-scale count times the scale, a half rounded up."""
+        scenario = create_scenario(scale=scale)
+
+        assert scenario.scale_count(full_scale_count) == expected_count
+
+    @pytest.mark.parametrize("full_scale_count", [-1, float("nan"), float("inf")])
+    def test_scale_count_invalid_count_raises_error(
+        self, full_scale_count: float
+    ) -> None:
+        scenario = create_scenario()
+
+        with pytest.raises(
+            ValueError,
+            match=re.escape(
+                f"full_scale_count must be a finite number, 0 or more, "
+                f"got {full_scale_count}"
+            ),
+        ):
+            scenario.scale_count(full_scale_count)
