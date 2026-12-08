@@ -1,6 +1,6 @@
 # Task 13: Merchant timeline
 
-**Status:** in progress (spec approved) · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#42](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/42) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -211,4 +211,9 @@ name corrections: 10 (expected 10) ok
 
 ## Result
 
-—
+- `business_rules/merchant_timeline.py`: `MerchantTimeline` with `build_versions` and `summarize_versions`, `MerchantTimelineReport` and `CountCheck`, and `list_typo_words`. 100% covered.
+- On the spec's run at 1%: 2,316 versions; 300 initial extract and 850 onboarding records; 728 closures (expected 740); 422 merchants active at the end; 423 tier reviews (expected 436); 5 category changes; 10 typo fixes; 30 backdated changes (expected 23). Every count is in its range.
+- Spec: new rule SRC-9.9 Initial extract.
+- `GenerationScenario.scale_count` replaces `_round_half_up` and rounds a half up exactly with `Decimal` (review finding).
+- `merchants.py` now shares `MERCHANT_COLUMN_TYPES`, `build_reserve_rate` and `group_mccs_by_segment`.
+- Tests: 17 in `test_merchant_timeline.py`, 2 new in `test_scenario.py`; 453 tests pass. CI green on PR #42.
