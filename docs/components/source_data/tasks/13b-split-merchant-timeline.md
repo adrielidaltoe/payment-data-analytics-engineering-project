@@ -1,6 +1,6 @@
 # Task 13b: Split the merchant timeline
 
-**Status:** in progress · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#43](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/43) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -231,4 +231,8 @@ No new rule. Every rule task 13 covers stays covered by the same checks, now in 
 6. **Additions found during coding and review (approved).** The builder stops the job on values it can't use: an unknown `change_kind`, a first record without a known tier, a later change setting `risk_tier`, a tier move that is unknown or has no draw (review findings 1 to 4). Tests the spec didn't list: those checks, the timeline's output keeping to the changes format, the builder report's column check, and the order of the report's lines. SRC-9.2 was only named in a test constant's docstring in task 13; it is now checked, on the versions' columns.
 ## Result
 
-—
+- **No change in what is generated:** the spec run (seed 42, 1%) gives the same 2,316 versions as task 13, every column alike, compared with a baseline saved before the split.
+- `merchant_timeline.py` plans and builds the changes; `merchant_versions.py` builds the versions; `merchant_changes.py` holds the changes format they share; `core/count_report.py` and `merchants.pick_merchants` hold the shared report and pick.
+- The builder stops the job on values it can't use (decision 6).
+- 473 tests pass locally and in CI (lint and unit tests, bundle validate and dbt build), with 100% coverage of the four modules. The rule IDs the tests reference are the same as before the split.
+- `/code-review`: findings 1 to 8 fixed, finding 9 (the plan's module tree listing `merchant_drift.py`) answered: the tree is the planned layout.
