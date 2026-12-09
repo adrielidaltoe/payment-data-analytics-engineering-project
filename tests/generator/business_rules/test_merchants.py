@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import pyspark.sql.functions as F
 import pytest
 from dateutil.relativedelta import relativedelta
 from pyspark.sql import Row, SparkSession
@@ -14,7 +15,9 @@ from corvella.generator.business_rules.merchants import (
     NAME_SUFFIXES,
     NAME_WORDS,
     MerchantPopulation,
+    pick_merchants,
 )
+from corvella.generator.core.random_value_generator import RandomValueGenerator
 from corvella.generator.reference.seed_reader import MerchantCategory, SeedReader
 from corvella.generator.scenario import GenerationScenario
 
@@ -226,6 +229,7 @@ class TestMerchantPopulation:
     def test_create_scale_too_large_raises_error(
         self, merchant_categories: tuple[MerchantCategory, ...]
     ) -> None:
+        """A scale giving more merchants than the IDs can hold is rejected."""
         full_scale_scenario = GenerationScenario(
             start_date=SPEC_SCENARIO.start_date,
             end_date=SPEC_SCENARIO.end_date,
@@ -263,5 +267,46 @@ class TestMerchantPopulation:
     def test_create_invalid_categories_raises_error(
         self, categories: tuple[MerchantCategory, ...], expected_message: str
     ) -> None:
+        """A seed missing a segment, or with an unknown one, is rejected."""
         with pytest.raises(ValueError, match=re.escape(expected_message)):
             MerchantPopulation(SPEC_SCENARIO, categories)
+
+
+class TestPickMerchants:
+    """Tests of pick_merchants."""
+
+    def test_pick_merchants_exact_count_eligible_only(self, spark: SparkSession) -> None:
+        """Picks exactly the count among eligible merchants, the same on every run."""
+        merchant_plans = spark.createDataFrame(
+            [(f"mer_{number:05d}", number) for number in range(1, 101)],
+            "merchant_id string, merchant_number int",
+        )
+        random_values = RandomValueGenerator(SPEC_SCENARIO)
+
+        def collect_picks() -> dict[str, object]:
+            """Pick 10 of the even-numbered merchants, by merchant ID."""
+            picked = pick_merchants(
+                merchant_plans,
+                random_values,
+                F.date_add(F.lit(date(2025, 1, 1)), F.col("merchant_number")),
+                F.col("merchant_number") % 2 == 0,
+                "change_date",
+                10,
+            )
+            return {row.merchant_id: row.change_date for row in picked.collect()}
+
+        picks = collect_picks()
+        picked_numbers = [
+            int(merchant_id[4:])
+            for merchant_id, change_date in picks.items()
+            if change_date is not None
+        ]
+
+        assert len(picks) == 100
+        assert len(picked_numbers) == 10
+        assert all(number % 2 == 0 for number in picked_numbers)
+        assert all(
+            picks[f"mer_{number:05d}"] == date(2025, 1, 1) + relativedelta(days=number)
+            for number in picked_numbers
+        )
+        assert collect_picks() == picks

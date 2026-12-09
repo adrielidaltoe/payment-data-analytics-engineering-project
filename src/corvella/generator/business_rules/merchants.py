@@ -3,8 +3,9 @@
 `MerchantPopulation` builds one row per merchant: when it went live, its
 segment and category, its starting risk tier and reserve, its account manager,
 name and contact, and a hidden size weight that sets its share of the payments.
-What happens to the merchants later (tier reviews, closures, drift) is built
-from this table by the merchant timeline.
+What happens to the merchants later (tier reviews, closures, drift) is planned
+from this table by the merchant timeline. `pick_merchants` is shared by the
+planners that pick a fixed number of merchants for a rare change.
 """
 
 from collections.abc import Sequence
@@ -107,6 +108,9 @@ _DRAW_INDEX_COLUMN = "merchant_draw_index"
 
 _MERCHANT_NUMBER_COLUMN = "merchant_number"
 """Temporary column of each merchant's number, in onboarding order."""
+
+_PICK_DRAW_COLUMN = "pick_draw"
+"""Temporary column of the draw that picks merchants for a rare change."""
 
 
 class MerchantPopulation:
@@ -414,6 +418,51 @@ def build_reserve_rate(risk_tier: Column) -> Column:
             risk_tier == tier_name, F.lit(tier_reserve_rate).cast("decimal(5,4)")
         ).otherwise(reserve_rate)
     return reserve_rate
+
+
+def pick_merchants(
+    merchant_plans: DataFrame,
+    random_values: RandomValueGenerator,
+    change_date: Column,
+    is_eligible: Column,
+    date_column: str,
+    merchant_count: int,
+) -> DataFrame:
+    """Pick up to `merchant_count` eligible merchants for a rare change, by lowest draw.
+
+    Each eligible merchant gets a random number from its merchant ID and
+    `date_column`, the same on every run; the merchants with the lowest ones
+    are picked, the merchant ID breaking ties. Exactly `merchant_count` are
+    picked when enough are eligible; the planner's report checks it.
+
+    Args:
+        merchant_plans: The merchants, one row each, with `merchant_id`.
+        random_values: The run's random value generator.
+        change_date: The day each merchant would change.
+        is_eligible: Whether each merchant can have the change.
+        date_column: The name of the column to add. It also names the draw, so
+            each kind of pick needs its own name, or two picks would choose
+            the same merchants.
+        merchant_count: How many merchants to pick at most.
+
+    Returns:
+        `merchant_plans` with `date_column`: `change_date` for the picked
+        merchants, null for the others.
+    """
+    # The draw and the merchant ID give one total order, so the pick is the
+    # same on every run.
+    picked = (
+        merchant_plans.where(is_eligible)
+        .withColumn(date_column, change_date)
+        .withColumn(
+            _PICK_DRAW_COLUMN,
+            random_values.draw_uniform("merchant_id", f"pick_{date_column}"),
+        )
+        .orderBy(_PICK_DRAW_COLUMN, "merchant_id")
+        .limit(merchant_count)
+        .select("merchant_id", date_column)
+    )
+    return merchant_plans.join(picked, "merchant_id", "left")
 
 
 def _add_days(start: date, day_offset: Column) -> Column:

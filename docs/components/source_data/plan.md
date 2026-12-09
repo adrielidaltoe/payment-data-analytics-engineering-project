@@ -23,7 +23,7 @@ flowchart TD
     end
 
     subgraph rules["Phase C: business rules (business_rules/)"]
-        merchants["12–13b · merchants<br/>once, for the whole window"]
+        merchants["12–13c · merchants<br/>once, for the whole window"]
         subgraph by_sale_month["one sale month at a time"]
             payments["15–16 · payments"]
             refunds["19 · refunds"]
@@ -102,11 +102,16 @@ src/corvella/generator/
 │   ├── random_value_generator.py  RandomValueGenerator: random values from a hash of (key, seed, salt)
 │   ├── identifiers.py       IdFactory: prefixed IDs, capture batch IDs, acquirer references
 │   ├── calendar.py          BusinessCalendar: business days, US Eastern hours, ledger day
-│   └── checks.py            Input checks shared by several modules: UTC session, order columns
+│   ├── checks.py            Input checks shared by several modules: UTC session, order columns
+│   └── count_report.py      CountCheck, CountReport: actual vs expected counts for the job log
 ├── reference/
 │   └── seed_reader.py       SeedReader: thresholds valid on a date, from the dbt seeds in dbt/seeds/
 ├── business_rules/          what happens in the business; nothing here is written as a file
-│   ├── merchants.py         merchant population, version timeline, drift, closures
+│   ├── merchants.py         merchant population, shared merchant helpers (pick_merchants)
+│   ├── merchant_timeline.py the ordinary life of a merchant: plans and changes
+│   ├── merchant_drift.py    drifting merchants: drift plans, applied to the changes
+│   ├── merchant_changes.py  the changes format shared by planners and builder
+│   ├── merchant_versions.py MerchantVersionBuilder: any changes → SCD2 versions
 │   ├── payments.py          payment volume, authorization, capture, void, expiry, settlement
 │   ├── refunds.py           refunds of settled payments
 │   ├── alerts.py            early alerts and the refunds they trigger
@@ -169,7 +174,8 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 
 - [x] **[12. Merchant population](tasks/12-merchant-population.md).** `business_rules/merchants.py`: about 1,150 merchants, segments and MCCs from the seed (read by a new `SeedReader` method for `merchant_categories`), onboarding dates over the window.
 - [x] **[13. Merchant timeline](tasks/13-merchant-timeline.md).** The version history of every merchant: weekly tier reviews with the reserve following the tier, closures, segment and MCC changes, typo fixes, 2% backdated changes, and the first extract of the merchants live when payments start.
-- [ ] **13b. Drifting merchants.** The drifting merchants, picked and scheduled as in [Behaviors the generator must build in](spec.md#behaviors-the-generator-must-build-in), Risk's late tier raise, and the third of them suspended then closed, added to task 13's versions. Risk's reaction follows each merchant's planned drift, not the disputes actually generated, so merchants don't depend on disputes.
+- [x] **[13b. Split the merchant timeline](tasks/13b-split-merchant-timeline.md).** No change in what is generated: task 13's planning stays in `merchant_timeline.py`, which now delivers the merchant plans and the changes; a new `merchant_versions.py` turns any changes into versions, both sides sharing the changes format in a new `merchant_changes.py`; the report moves to `core/count_report.py` and the pick to `merchants.py`, so task 13c can reuse them.
+- [ ] **[13c. Drifting merchants](tasks/13c-drifting-merchants.md).** The drifting merchants, picked and scheduled as in [Behaviors the generator must build in](spec.md#behaviors-the-generator-must-build-in), Risk's late tier raise, and the third of them suspended then closed, applied to the timeline's changes before the versions are built. Risk's reaction follows each merchant's planned drift, not the disputes actually generated, so merchants don't depend on disputes.
 - [ ] **14. Merchants source (Source 9).** Daily change extract, 05:00 UTC the next day.
 - [ ] **15. Payment volume and authorizations.** `business_rules/payments.py`: payments per merchant per day (growth, weekly pattern, season), card data, amounts, approvals, declines and risk engine blocks.
 - [ ] **16. Payment paths and settlement.** Capture, void, expiry, batches closed at 23:00 US Eastern, settlement date, fees and acquirer reference. Payments start only after their merchant exists in the KYC data (with the first-day trap) and stop when it closes.

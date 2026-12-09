@@ -1,0 +1,79 @@
+import logging
+
+import pytest
+
+from corvella.generator.core.count_report import (
+    CountCheck,
+    CountReport,
+    build_exact_count_check,
+    build_random_count_check,
+    build_share_count_check,
+)
+
+
+class TestCountReport:
+    """Tests of CountReport."""
+
+    def test_write_to_log_out_of_range_logs_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A count out of its range is logged as a warning, the rest as info."""
+        report = CountReport(
+            title="merchant changes report",
+            info_lines=("first records: 300 initial extract, 850 onboarding",),
+            count_checks=(
+                CountCheck("closures", 728, 751.2, 690.4, 812.0),
+                CountCheck("tier reviews", 900, 430.0, 347.0, 513.0),
+            ),
+        )
+        logger = logging.getLogger("test_count_report")
+
+        with caplog.at_level(logging.INFO, logger=logger.name):
+            report.write_to_log(logger)
+
+        assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
+            (logging.INFO, "merchant changes report"),
+            (logging.INFO, "first records: 300 initial extract, 850 onboarding"),
+            (logging.INFO, "closures: 728 (expected 751, range 690 to 812) ok"),
+            (
+                logging.WARNING,
+                "tier reviews: 900 (expected 430, range 347 to 513) OUT OF RANGE",
+            ),
+        ]
+
+    def test_list_lines_info_lines_then_checks(self) -> None:
+        """The info lines come first, then one line per count."""
+        report = CountReport(
+            title="merchant changes report",
+            info_lines=("first records: 3 initial extract, 8 onboarding",),
+            count_checks=(build_exact_count_check("category changes", 4, 5),),
+        )
+
+        assert report.list_lines() == [
+            "first records: 3 initial extract, 8 onboarding",
+            "category changes: 4 (expected 5) OUT OF RANGE",
+        ]
+
+
+class TestBuildRandomCountCheck:
+    """Tests of build_random_count_check."""
+
+    def test_build_random_count_check_range_not_below_zero(self) -> None:
+        """The range is ± 4 standard deviations, never below 0."""
+        wide_check = build_random_count_check("closures", 740, 750.0, 25.0)
+        narrow_check = build_random_count_check("suspensions", 0, 2.0, 1.0)
+
+        assert (wide_check.lowest_count, wide_check.highest_count) == (730.0, 770.0)
+        assert (narrow_check.lowest_count, narrow_check.highest_count) == (0.0, 6.0)
+
+
+class TestBuildShareCountCheck:
+    """Tests of build_share_count_check."""
+
+    def test_build_share_count_check_binomial_range(self) -> None:
+        """A share of chances gives a binomial mean and variance."""
+        check = build_share_count_check("tier reviews", 1, 100, 0.01)
+
+        assert check.expected_count == pytest.approx(1.0)
+        assert check.lowest_count == 0.0
+        assert check.highest_count == pytest.approx(1 + 4 * 0.99**0.5)
