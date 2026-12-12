@@ -1,6 +1,6 @@
 # Task 13c: Drifting merchants
 
-**Status:** in progress (spec approved) · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#44](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/44) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -321,4 +321,11 @@ The simulation drew starts over the whole window. In the code, a start drawn the
 
 ## Result
 
-—
+- **The spec run (seed 42, 1%):** 58 drifting merchants, 25 of them past the limit (expected 19, range 5 to 34).
+  - Planned watch band on `end_date`: 12, against SRC-B.2's target of about 10.
+  - Limit crossings in the last quarter: 2, against a target of about 3.
+- **`apply_drifts`:** it adds 36 tier raises, 15 suspensions and 14 drift closures, and removes 19 ordinary changes (12 tier reviews, 7 closures).
+  - 22 planned raises fall after `end_date`, so they stay in the plans without a change row (decision 5).
+- **Version builder:** a raise moves one step up from the current tier. So a merchant reviewed down to low earlier reaches only medium.
+- **Tests:** 506 pass locally and in CI (lint and unit tests, bundle validate and dbt build), with 100% line coverage. Every rule this task names is referenced by a test.
+- **`/code-review`:** findings 1 to 3, 5 and 6 fixed. Finding 4 is kept as decision E1, with its report line now by kind (decision 8).
