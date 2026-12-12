@@ -38,6 +38,7 @@ from corvella.generator.core.count_report import (
     build_exact_count_check,
     build_random_count_check,
     build_share_count_check,
+    check_exact_count,
 )
 from corvella.generator.core.random_value_generator import RandomValueGenerator
 from corvella.generator.reference.seed_reader import MerchantCategory
@@ -241,12 +242,7 @@ class MerchantTimeline:
             ),
         )
         for exact_check in exact_checks:
-            if exact_check.actual_count < exact_check.expected_count:
-                raise ValueError(
-                    f"the changes have {exact_check.actual_count} {exact_check.name}, "
-                    f"expected {exact_check.expected_count:.0f}; "
-                    f"too few merchants qualify"
-                )
+            check_exact_count(exact_check, "changes")
         closure_count = totals.change_counts[ChangeKind.CLOSURE.value]
         random_checks = (
             build_random_count_check(

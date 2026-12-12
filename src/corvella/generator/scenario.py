@@ -163,8 +163,7 @@ class GenerationScenario:
                 f"got {full_scale_count}"
             )
         # Decimal keeps 50 x 0.29 at exactly 14.5; in floats it is 14.4999...
-        scaled_count = Decimal(str(full_scale_count)) * Decimal(str(self.scale))
-        return int(scaled_count.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        return round_half_up(Decimal(str(full_scale_count)) * Decimal(str(self.scale)))
 
     def sale_months(self) -> list[SaleMonth]:
         """List the months the business rules generate, one at a time.
@@ -182,3 +181,19 @@ class GenerationScenario:
             months.append(SaleMonth(first_day=first_day, last_day=last_day))
             first_day = last_day + timedelta(days=1)
         return months
+
+
+def round_half_up(value: Decimal) -> int:
+    """Round a number to the nearest whole number, a half going up.
+
+    Python's `round` sends a half to the even number, so 0.5 would give 0;
+    here it gives 1. Pass a `Decimal` built from text, such as
+    `Decimal("0.05") * 1150`, so a half stays exactly a half.
+
+    Args:
+        value: The number to round.
+
+    Returns:
+        The nearest whole number, 57.5 giving 58.
+    """
+    return int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))

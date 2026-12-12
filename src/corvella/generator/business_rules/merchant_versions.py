@@ -19,6 +19,7 @@ from corvella.generator.business_rules.merchant_changes import (
     FIRST_RECORD_KINDS,
     ChangeKind,
     TierMove,
+    format_change_counts,
 )
 from corvella.generator.business_rules.merchants import (
     RESERVE_RATE_BY_TIER,
@@ -82,6 +83,9 @@ _CHANGE_ORDER_COLUMN = "change_order"
 _STARTING_TIER_LEVEL_COLUMN = "starting_tier_level"
 """Temporary column of the first record's tier, as its position in `RISK_TIERS`."""
 
+_PREVIOUS_ATTRIBUTES_COLUMN = "previous_attributes"
+"""Temporary column of the attributes of a merchant's version before."""
+
 _TIER_LEVEL_COLUMN = "tier_level"
 """Temporary column of a version's tier, as its position in `RISK_TIERS`."""
 
@@ -99,10 +103,12 @@ class _VersionTotals:
     """The totals the versions report is built from.
 
     Attributes:
+        version_count: All the versions.
         later_change_count: Versions other than first records.
         backdated_change_count: Those of them whose extract date is late.
     """
 
+    version_count: int
     later_change_count: int
     backdated_change_count: int
 
@@ -130,6 +136,9 @@ class MerchantVersionBuilder:
     def build_versions(self, changes: DataFrame) -> DataFrame:
         """Build one row per version of each merchant.
 
+        A change that sets nothing new, such as a tier raise for a merchant
+        already at high, writes no version.
+
         Args:
             changes: One row per change, in the `CHANGE_COLUMN_TYPES` format.
 
@@ -143,33 +152,41 @@ class MerchantVersionBuilder:
         self._check_changes(changes)
         return (
             self._build_versions(changes)
+            .transform(_drop_changes_without_effect)
             .transform(self._add_extract_dates)
             .select(*VERSION_COLUMNS)
         )
 
-    def summarize_versions(self, versions: DataFrame) -> CountReport:
-        """Count the backdated versions, next to what the scenario expects.
+    def summarize_versions(self, versions: DataFrame, changes: DataFrame) -> CountReport:
+        """Count the backdated versions, and the changes that wrote no version.
 
-        It runs one Spark job: call it on the saved versions table, so the
-        versions are not built again.
+        It runs two Spark jobs: call it on the saved versions table and the
+        cached or saved changes, so neither is built again.
 
         Args:
             versions: The table `build_versions` returned.
+            changes: The changes it was built from.
 
         Returns:
             The "merchant versions report". A count out of its range is only
-            flagged in it.
+            flagged in it. The changes without effect are counted by kind, so
+            a kind other than the drift's tier raise stands out.
 
         Raises:
-            KeyError: If `versions` lacks a column the report needs.
+            KeyError: If `versions` lacks a column the report needs, or
+                `changes` a column of `CHANGE_COLUMN_TYPES`.
             TypeError: If one of those columns has another type.
+            ValueError: If `versions` has more rows of a kind than `changes`,
+                so they were not built from those changes.
         """
         for column_name, column_type in _REPORT_COLUMN_TYPES.items():
             check_column_type(versions, column_name, column_type)
+        self._check_changes(changes)
         totals = self._count_versions(versions)
+        dropped_counts = _count_dropped_changes(versions, changes)
         return CountReport(
             title="merchant versions report",
-            info_lines=(),
+            info_lines=(format_change_counts("changes without effect", dropped_counts),),
             count_checks=(
                 build_share_count_check(
                     "backdated changes",
@@ -193,10 +210,12 @@ class MerchantVersionBuilder:
         is_later_change = ~_is_first_record()
         is_backdated = is_later_change & (F.col("extract_date") != eastern_date)
         totals = versions.agg(
+            F.count(F.lit(1)).alias("versions"),
             F.count(F.when(is_later_change, True)).alias("later_changes"),
             F.count(F.when(is_backdated, True)).alias("backdated_changes"),
         ).collect()[0]
         return _VersionTotals(
+            version_count=int(totals["versions"]),
             later_change_count=int(totals["later_changes"]),
             backdated_change_count=int(totals["backdated_changes"]),
         )
@@ -231,7 +250,8 @@ class MerchantVersionBuilder:
             changes: One row per change, holding only what it sets.
 
         Returns:
-            One row per change, with all the merchant's attributes.
+            One row per change, with all the merchant's attributes, and the
+            temporary `change_order` column for the next step.
         """
         unknown_kind_message = F.concat(
             F.lit("unknown change kind: "),
@@ -265,6 +285,7 @@ class MerchantVersionBuilder:
                 "merchant_id",
                 "updated_at",
                 "change_kind",
+                _CHANGE_ORDER_COLUMN,
                 *[
                     F.last(column_name, ignorenulls=True).over(history).alias(column_name)
                     for column_name in _CARRIED_COLUMNS
@@ -313,6 +334,45 @@ class MerchantVersionBuilder:
             .otherwise(eastern_date)
         )
         return versions.withColumn("extract_date", extract_date)
+
+
+def _count_dropped_changes(versions: DataFrame, changes: DataFrame) -> dict[str, int]:
+    """Count, by kind, the changes that wrote no version.
+
+    Args:
+        versions: The table `build_versions` returned.
+        changes: The changes it was built from.
+
+    Returns:
+        The dropped changes by `change_kind`, only the kinds with some.
+
+    Raises:
+        ValueError: If `versions` has more rows of a kind than `changes`.
+    """
+    version_counts = {
+        row["change_kind"]: int(row["count"])
+        for row in versions.groupBy("change_kind").count().collect()
+    }
+    change_counts = {
+        row["change_kind"]: int(row["count"])
+        for row in changes.groupBy("change_kind").count().collect()
+    }
+    extra_kinds = {
+        kind: (version_count, change_counts.get(kind, 0))
+        for kind, version_count in version_counts.items()
+        if version_count > change_counts.get(kind, 0)
+    }
+    if extra_kinds:
+        raise ValueError(
+            "the versions have more rows than the changes for "
+            f"{extra_kinds} (versions, changes); pass the changes they were "
+            "built from"
+        )
+    dropped_counts = {
+        kind: change_count - version_counts.get(kind, 0)
+        for kind, change_count in change_counts.items()
+    }
+    return {kind: count for kind, count in dropped_counts.items() if count > 0}
 
 
 def _is_first_record() -> Column:
@@ -366,7 +426,7 @@ def _apply_tier_move(tier_level: Column, tier_move: Column) -> Column:
         tier_move: A struct of the change's `tier_move` and `tier_move_draw`.
 
     Returns:
-        The new tier level. An unknown move, or a move without a draw, stops
+        The new tier level. An unknown move, or a review without a draw, stops
         the job.
     """
     move = tier_move["tier_move"]
@@ -375,10 +435,41 @@ def _apply_tier_move(tier_level: Column, tier_move: Column) -> Column:
         F.lit("unknown tier move: "), F.coalesce(move, F.lit("null"))
     )
     missing_draw_message = F.concat(F.lit("tier move without a draw: "), move)
+    is_review = move == TierMove.REVIEW.value
     return (
-        F.when(draw.isNull(), F.raise_error(missing_draw_message))
-        .when(move == TierMove.REVIEW.value, _move_tier_level(tier_level, draw))
+        F.when(is_review & draw.isNull(), F.raise_error(missing_draw_message))
+        .when(is_review, _move_tier_level(tier_level, draw))
+        .when(
+            move == TierMove.RAISE.value,
+            F.least(tier_level + 1, F.lit(len(RISK_TIERS) - 1)),
+        )
         .otherwise(F.raise_error(unknown_move_message))
+    )
+
+
+def _drop_changes_without_effect(versions: DataFrame) -> DataFrame:
+    """Drop the versions identical to the one before: their change set nothing new.
+
+    A first record is always kept. The tier and the reserve count as
+    attributes, so a tier raise at high is dropped.
+
+    Args:
+        versions: The versions, with the temporary `change_order` column.
+
+    Returns:
+        `versions` without those rows and without `change_order`.
+    """
+    attribute_columns = [*_CARRIED_COLUMNS, "risk_tier", "reserve_rate"]
+    previous_attributes = F.lag(F.struct(*attribute_columns)).over(
+        Window.partitionBy("merchant_id").orderBy("updated_at", _CHANGE_ORDER_COLUMN)
+    )
+    return (
+        versions.withColumn(_PREVIOUS_ATTRIBUTES_COLUMN, previous_attributes)
+        .where(
+            F.col(_PREVIOUS_ATTRIBUTES_COLUMN).isNull()
+            | (F.col(_PREVIOUS_ATTRIBUTES_COLUMN) != F.struct(*attribute_columns))
+        )
+        .drop(_PREVIOUS_ATTRIBUTES_COLUMN, _CHANGE_ORDER_COLUMN)
     )
 
 

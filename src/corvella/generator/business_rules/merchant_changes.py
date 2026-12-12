@@ -6,6 +6,7 @@ rest null. The version builder turns any changes into versions. Both sides
 import this module and nothing from each other.
 """
 
+from collections.abc import Mapping
 from enum import StrEnum
 
 from pyspark.sql.types import DataType, DateType, DoubleType, StringType, TimestampType
@@ -17,8 +18,10 @@ class ChangeKind(StrEnum):
     INITIAL_EXTRACT = "initial_extract"
     ONBOARDING = "onboarding"
     TIER_REVIEW = "tier_review"
+    DRIFT_TIER_RAISE = "drift_tier_raise"
     CATEGORY_CHANGE = "category_change"
     NAME_CORRECTION = "name_correction"
+    SUSPENSION = "suspension"
     CLOSURE = "closure"
 
 
@@ -27,6 +30,9 @@ class TierMove(StrEnum):
 
     REVIEW = "review"
     """One step: to medium from low or high, from medium up or down by the draw."""
+
+    RAISE = "raise"
+    """One step up, capped at high; it needs no draw."""
 
 
 FIRST_RECORD_KINDS = (ChangeKind.INITIAL_EXTRACT, ChangeKind.ONBOARDING)
@@ -51,4 +57,39 @@ CHANGE_COLUMN_TYPES: dict[str, DataType] = {
 
 `merchant_id`, `updated_at` and `change_kind` are set on every change. The
 first record sets the attributes, with `risk_tier` as the starting tier. A tier
-change sets `tier_move`, a `TierMove`, and `tier_move_draw`, from 0 up to 1."""
+change sets `tier_move`, a `TierMove`, and for a review `tier_move_draw`, from
+0 up to 1."""
+
+
+def format_change_counts(label: str, count_by_kind: Mapping[str, int]) -> str:
+    """Format a count of changes by kind as one report line.
+
+    Args:
+        label: What is counted, such as `changes without effect`.
+        count_by_kind: The count of each `ChangeKind` value; a kind left out
+            counts 0.
+
+    Returns:
+        A line such as `changes without effect: 3 (tier_review 1,
+        drift_tier_raise 2)`: the total, then the kinds with a count, in
+        `ChangeKind` order; only the total when it is 0.
+
+    Raises:
+        ValueError: If a key is not a `ChangeKind` value, or a count is negative.
+    """
+    known_kinds = {kind.value for kind in ChangeKind}
+    unknown_kinds = sorted(set(count_by_kind) - known_kinds)
+    if unknown_kinds:
+        raise ValueError(f"unknown change kinds in {label}: {unknown_kinds}")
+    negative_counts = {kind: count for kind, count in count_by_kind.items() if count < 0}
+    if negative_counts:
+        raise ValueError(f"negative counts in {label}: {negative_counts}")
+    total_count = sum(count_by_kind.values())
+    if total_count == 0:
+        return f"{label}: 0"
+    kind_counts = ", ".join(
+        f"{kind.value} {count_by_kind[kind.value]}"
+        for kind in ChangeKind
+        if count_by_kind.get(kind.value, 0) > 0
+    )
+    return f"{label}: {total_count} ({kind_counts})"

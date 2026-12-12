@@ -115,6 +115,16 @@ def make_review(merchant_id: str, updated_at: str, draw: float) -> dict[str, obj
     }
 
 
+def make_raise(merchant_id: str, updated_at: str) -> dict[str, object]:
+    """Make a drift's tier raise."""
+    return {
+        "merchant_id": merchant_id,
+        "updated_at": updated_at,
+        "change_kind": ChangeKind.DRIFT_TIER_RAISE.value,
+        "tier_move": TierMove.RAISE.value,
+    }
+
+
 def collect_versions(versions: DataFrame) -> list[Row]:
     """Collect versions in time order, `updated_at` as UTC text."""
     return (
@@ -138,25 +148,45 @@ def version_builder(spark: SparkSession) -> MerchantVersionBuilder:
     return MerchantVersionBuilder(SPEC_SCENARIO, BusinessCalendar(spark))
 
 
+def build_changes(
+    spark: SparkSession,
+    scenario: GenerationScenario,
+    merchant_categories: tuple[MerchantCategory, ...],
+) -> DataFrame:
+    """Build a scenario's merchants, then their changes."""
+    merchants = MerchantPopulation(scenario, merchant_categories).build_merchants(spark)
+    timeline = MerchantTimeline(scenario, BusinessCalendar(spark), merchant_categories)
+    return timeline.build_changes(timeline.build_merchant_plans(merchants))
+
+
 def build_versions(
     spark: SparkSession,
     scenario: GenerationScenario,
     merchant_categories: tuple[MerchantCategory, ...],
 ) -> DataFrame:
     """Build a scenario's merchants, their changes, then their versions."""
-    calendar = BusinessCalendar(spark)
-    merchants = MerchantPopulation(scenario, merchant_categories).build_merchants(spark)
-    timeline = MerchantTimeline(scenario, calendar, merchant_categories)
-    changes = timeline.build_changes(timeline.build_merchant_plans(merchants))
-    return MerchantVersionBuilder(scenario, calendar).build_versions(changes)
+    changes = build_changes(spark, scenario, merchant_categories)
+    return MerchantVersionBuilder(scenario, BusinessCalendar(spark)).build_versions(
+        changes
+    )
+
+
+@pytest.fixture(scope="module")
+def changes(
+    spark: SparkSession, merchant_categories: tuple[MerchantCategory, ...]
+) -> Iterator[DataFrame]:
+    """Build the spec scenario's changes once, kept in memory for the module."""
+    built_changes = build_changes(spark, SPEC_SCENARIO, merchant_categories).cache()
+    yield built_changes
+    built_changes.unpersist()
 
 
 @pytest.fixture(scope="module")
 def versions(
-    spark: SparkSession, merchant_categories: tuple[MerchantCategory, ...]
+    version_builder: MerchantVersionBuilder, changes: DataFrame
 ) -> Iterator[DataFrame]:
     """Build the spec scenario's versions once, kept in memory for the module."""
-    built_versions = build_versions(spark, SPEC_SCENARIO, merchant_categories).cache()
+    built_versions = version_builder.build_versions(changes).cache()
     yield built_versions
     built_versions.unpersist()
 
@@ -196,9 +226,9 @@ class TestMerchantVersionBuilder:
     def test_build_versions_carry_attributes_forward(
         self, spark: SparkSession, version_builder: MerchantVersionBuilder
     ) -> None:
-        """SRC-9.1, SRC-9.2, SRC-9.6: each version holds the extract's columns, with
-        all the merchant's attributes, and differs from the one before only in
-        what its change sets."""
+        """SRC-9.1, SRC-9.2, SRC-9.5, SRC-9.6: each version holds the extract's
+        columns, with all the merchant's attributes, and differs from the one
+        before only in what its change sets; a suspension sets only the status."""
         changes = make_changes(
             spark,
             [
@@ -216,6 +246,12 @@ class TestMerchantVersionBuilder:
                     "change_kind": ChangeKind.CATEGORY_CHANGE.value,
                     "mcc": "5812",
                     "segment": "restaurants",
+                },
+                {
+                    "merchant_id": "mer_00412",
+                    "updated_at": "2026-02-16 14:10:00",
+                    "change_kind": ChangeKind.SUSPENSION.value,
+                    "status": "suspended",
                 },
                 {
                     "merchant_id": "mer_00412",
@@ -250,6 +286,8 @@ class TestMerchantVersionBuilder:
              Decimal("0.1000"), "active"),
             ("category_change", "Summit Market LLC", "5812", "restaurants", "high",
              Decimal("0.1000"), "active"),
+            ("suspension", "Summit Market LLC", "5812", "restaurants", "high",
+             Decimal("0.1000"), "suspended"),
             ("closure", "Summit Market LLC", "5812", "restaurants", "high",
              Decimal("0.1000"), "closed"),
         ]  # fmt: skip
@@ -266,9 +304,10 @@ class TestMerchantVersionBuilder:
     def test_build_versions_tier_walk(
         self, spark: SparkSession, version_builder: MerchantVersionBuilder
     ) -> None:
-        """SRC-9.4, SRC-9.5: a review moves the tier one step: to medium from low
-        or high, from medium up if its draw is below 0.5, down otherwise; the
-        reserve rate follows."""
+        """SRC-9.4, SRC-9.5, SRC-B.2: a review moves the tier one step: to medium
+        from low or high, from medium up if its draw is below 0.5, down
+        otherwise; a drift's raise moves it one step up; the reserve rate
+        follows."""
         changes = make_changes(
             spark,
             [
@@ -279,6 +318,9 @@ class TestMerchantVersionBuilder:
                 make_review("mer_00001", "2025-03-31 15:00:00", 0.7),
                 make_first_record("mer_00002", "2025-03-02 19:00:00", "high"),
                 make_review("mer_00002", "2025-03-10 15:00:00", 0.2),
+                make_first_record("mer_00003", "2025-03-02 19:00:00", "low"),
+                make_raise("mer_00003", "2025-04-14 16:00:00"),
+                make_raise("mer_00003", "2025-05-12 16:00:00"),
             ],
         )
 
@@ -292,11 +334,38 @@ class TestMerchantVersionBuilder:
             ("mer_00001", "low"),
             ("mer_00002", "high"),
             ("mer_00002", "medium"),
+            ("mer_00003", "low"),
+            ("mer_00003", "medium"),
+            ("mer_00003", "high"),
         ]
         assert all(
             version.reserve_rate == RESERVE_RATE_BY_TIER[version.risk_tier]
             for version in versions
         )
+
+    def test_build_versions_change_without_effect_dropped(
+        self, spark: SparkSession, version_builder: MerchantVersionBuilder
+    ) -> None:
+        """SRC-9.1, SRC-B.2: a change that sets nothing new, such as a raise of a
+        merchant already at high, writes no version; the report counts it."""
+        changes = make_changes(
+            spark,
+            [
+                make_first_record("mer_00001", "2025-03-02 19:00:00", "high"),
+                make_raise("mer_00001", "2025-04-14 16:00:00"),
+                make_review("mer_00001", "2025-04-21 15:00:00", 0.2),
+            ],
+        )
+
+        built_versions = version_builder.build_versions(changes)
+        versions = collect_versions(built_versions)
+        report = version_builder.summarize_versions(built_versions, changes)
+
+        assert [(version.change_kind, version.risk_tier) for version in versions] == [
+            ("onboarding", "high"),
+            ("tier_review", "medium"),
+        ]
+        assert report.info_lines == ("changes without effect: 1 (drift_tier_raise 1)",)
 
     def test_build_versions_same_time_in_change_kind_order(
         self, spark: SparkSession, version_builder: MerchantVersionBuilder
@@ -368,7 +437,10 @@ class TestMerchantVersionBuilder:
             ),
             ({"tier_move": "jump"}, "unknown tier move: jump"),
             ({"tier_move_draw": None}, "tier move without a draw: review"),
-            ({"change_kind": "suspension"}, "unknown change kind: suspension"),
+            (
+                {"change_kind": "suspended_forever"},
+                "unknown change kind: suspended_forever",
+            ),
         ],
     )
     def test_build_versions_invalid_change_values_raises_error(
@@ -488,18 +560,26 @@ class TestMerchantVersionBuilder:
     def test_summarize_versions_counts_match_versions(
         self,
         version_builder: MerchantVersionBuilder,
+        changes: DataFrame,
         versions: DataFrame,
         later_versions: list[Row],
     ) -> None:
         """SRC-9.8: the report counts the backdated versions, in their range on
-        the spec's run."""
-        report = version_builder.summarize_versions(versions)
+        the spec's run, and the changes that wrote no version."""
+        dropped_rows = (
+            changes.groupBy("change_kind")
+            .count()
+            .exceptAll(versions.groupBy("change_kind").count())
+            .collect()
+        )
+        report = version_builder.summarize_versions(versions, changes)
         backdated_count = sum(
             version.extract_date != version.eastern_date for version in later_versions
         )
 
         assert report.title == "merchant versions report"
-        assert report.info_lines == ()
+        assert dropped_rows == []
+        assert report.info_lines == ("changes without effect: 0",)
         assert [check.name for check in report.count_checks] == ["backdated changes"]
         assert report.count_checks[0].actual_count == backdated_count
         assert report.count_checks[0].expected_count == pytest.approx(
@@ -508,8 +588,33 @@ class TestMerchantVersionBuilder:
         assert report.count_checks[0].is_in_range()
 
     def test_summarize_versions_missing_column_raises_error(
-        self, version_builder: MerchantVersionBuilder, versions: DataFrame
+        self,
+        version_builder: MerchantVersionBuilder,
+        changes: DataFrame,
+        versions: DataFrame,
     ) -> None:
-        """The report rejects versions without a column it reads."""
+        """The report rejects versions without a column it reads, and changes
+        without a column of their format."""
         with pytest.raises(KeyError, match="the table has no extract_date column"):
-            version_builder.summarize_versions(versions.drop("extract_date"))
+            version_builder.summarize_versions(versions.drop("extract_date"), changes)
+        with pytest.raises(KeyError, match="the table has no tier_move column"):
+            version_builder.summarize_versions(versions, changes.drop("tier_move"))
+
+    def test_summarize_versions_other_changes_raises_error(
+        self,
+        version_builder: MerchantVersionBuilder,
+        changes: DataFrame,
+        versions: DataFrame,
+    ) -> None:
+        """The report rejects changes with fewer rows of a kind than the
+        versions, which were then not built from them."""
+        with pytest.raises(
+            ValueError,
+            match=re.escape(
+                "the versions have more rows than the changes for {'onboarding'"
+            ),
+        ):
+            version_builder.summarize_versions(
+                versions,
+                changes.where(F.col("change_kind") != ChangeKind.ONBOARDING.value),
+            )

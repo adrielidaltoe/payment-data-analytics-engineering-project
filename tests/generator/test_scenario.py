@@ -1,11 +1,12 @@
 import dataclasses
 import re
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from itertools import pairwise
 
 import pytest
 
-from corvella.generator.scenario import GenerationScenario, SaleMonth
+from corvella.generator.scenario import GenerationScenario, SaleMonth, round_half_up
 
 SPEC_SETTINGS: dict[str, object] = {
     "start_date": date(2024, 11, 1),
@@ -168,3 +169,15 @@ class TestGenerationScenario:
             ),
         ):
             scenario.scale_count(full_scale_count)
+
+
+class TestRoundHalfUp:
+    """Tests of round_half_up."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected_count"),
+        [("57.5", 58), ("0.5", 1), ("2.5", 3), ("57.49", 57), ("0", 0)],
+    )
+    def test_round_half_up_half_goes_up(self, value: str, expected_count: int) -> None:
+        """SRC-C.3: a half is rounded up, the rest to the nearest whole number."""
+        assert round_half_up(Decimal(value)) == expected_count
