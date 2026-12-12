@@ -95,6 +95,23 @@ class CountReport:
             logger.warning(count_check.format_line())
 
 
+def check_exact_count(count_check: CountCheck, table_name: str) -> None:
+    """Check that an exact count is not short: too few merchants qualified.
+
+    Args:
+        count_check: A check built by `build_exact_count_check`.
+        table_name: What was counted, for the message, such as `changes`.
+
+    Raises:
+        ValueError: If the actual count is below the expected one.
+    """
+    if count_check.actual_count < count_check.expected_count:
+        raise ValueError(
+            f"the {table_name} have {count_check.actual_count} {count_check.name}, "
+            f"expected {count_check.expected_count:.0f}; too few merchants qualify"
+        )
+
+
 def build_exact_count_check(
     name: str, actual_count: int, expected_count: int
 ) -> CountCheck:

@@ -1,4 +1,5 @@
 import logging
+import re
 
 import pytest
 
@@ -8,6 +9,7 @@ from corvella.generator.core.count_report import (
     build_exact_count_check,
     build_random_count_check,
     build_share_count_check,
+    check_exact_count,
 )
 
 
@@ -77,3 +79,24 @@ class TestBuildShareCountCheck:
         assert check.expected_count == pytest.approx(1.0)
         assert check.lowest_count == 0.0
         assert check.highest_count == pytest.approx(1 + 4 * 0.99**0.5)
+
+
+class TestCheckExactCount:
+    """Tests of check_exact_count."""
+
+    def test_check_exact_count_short_raises_error(self) -> None:
+        """A count below its exact value stops the report, naming both."""
+        short_check = build_exact_count_check("drifting merchants", 55, 58)
+
+        with pytest.raises(
+            ValueError,
+            match=re.escape(
+                "the plans have 55 drifting merchants, expected 58; "
+                "too few merchants qualify"
+            ),
+        ):
+            check_exact_count(short_check, "plans")
+
+    def test_check_exact_count_exact_passes(self) -> None:
+        """A count at its exact value passes."""
+        check_exact_count(build_exact_count_check("drifting merchants", 58, 58), "plans")
