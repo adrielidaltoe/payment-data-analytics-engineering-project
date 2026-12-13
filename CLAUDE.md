@@ -81,7 +81,14 @@ ruff checks what it can (rule sets in `pyproject.toml`); the rest is checked in 
 - A component is finished only when the rule coverage command (README, Checks) prints no untested rule for its prefix.
 - If the code needs to differ from the spec, Claude stops and reports it as soon as it is found, before finishing the task, with the options and a recommendation.
 - The spec changes only after the user approves, in the same PR as the code.
+- Before opening the PR, Claude runs the checks and the rule coverage command (README, Checks), then `/code-review` on the branch's diff. It shows each finding with a recommendation and fixes only those the user approves. The task file records every finding and what was done with it.
+- When CI passes, Claude closes the task in the same PR: the task file's status becomes done, with the PR link and a Result section (spec run numbers, tests, review), and the task is ticked in `plan.md`.
 
 ## Git workflow
 
 - Never commit on `main`. Before committing, create a new branch and commit there.
+- Branch names: `feat/<component>-<task-name>` for new behavior, `refactor/<component>-<name>` for changes that generate the same data, `docs/<name>` for documentation only.
+- A task has two commits: its work, then "Record task NN's CI result and mark it done".
+- Commit messages: an imperative subject of at most 72 characters, a blank line, then a body with the task number, the rules it covers, and what changed and why. Write the message to a file and commit with `git commit -F`, so the blank line survives.
+- Pull requests: the title is the commit's subject followed by "(task NN)". The body has a link to the task file and the rules it covers, "What it adds", the spec run's report, "Checks" (ruff, mypy, pytest with its count and coverage, rule coverage, `/code-review`), and what comes in later tasks.
+- Never rewrite a pushed commit (no amend or force push); fix it with a new commit.
