@@ -38,7 +38,7 @@ from corvella.generator.core.count_report import (
     CountReport,
     build_exact_count_check,
     build_share_count_check,
-    check_exact_count,
+    check_count_not_below_expected,
 )
 from corvella.generator.core.random_value_generator import RandomValueGenerator
 from corvella.generator.scenario import GenerationScenario, round_half_up
@@ -396,7 +396,7 @@ class MerchantDrift:
         drifting_check = build_exact_count_check(
             "drifting merchants", totals.drifting_count, self.count_drifting_merchants()
         )
-        check_exact_count(drifting_check, "plans")
+        check_count_not_below_expected(drifting_check, "plans")
         return CountReport(
             title="merchant drift report",
             info_lines=(

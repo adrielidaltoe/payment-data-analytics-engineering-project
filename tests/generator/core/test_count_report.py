@@ -9,7 +9,8 @@ from corvella.generator.core.count_report import (
     build_exact_count_check,
     build_random_count_check,
     build_share_count_check,
-    check_exact_count,
+    check_count_matches,
+    check_count_not_below_expected,
 )
 
 
@@ -81,10 +82,10 @@ class TestBuildShareCountCheck:
         assert check.highest_count == pytest.approx(1 + 4 * 0.99**0.5)
 
 
-class TestCheckExactCount:
-    """Tests of check_exact_count."""
+class TestCheckCountNotBelowExpected:
+    """Tests of check_count_not_below_expected."""
 
-    def test_check_exact_count_short_raises_error(self) -> None:
+    def test_check_count_not_below_expected_short_raises_error(self) -> None:
         """A count below its exact value stops the report, naming both."""
         short_check = build_exact_count_check("drifting merchants", 55, 58)
 
@@ -95,8 +96,48 @@ class TestCheckExactCount:
                 "too few merchants qualify"
             ),
         ):
-            check_exact_count(short_check, "plans")
+            check_count_not_below_expected(short_check, "plans")
 
-    def test_check_exact_count_exact_passes(self) -> None:
+    def test_check_count_not_below_expected_exact_passes(self) -> None:
         """A count at its exact value passes."""
-        check_exact_count(build_exact_count_check("drifting merchants", 58, 58), "plans")
+        check_count_not_below_expected(
+            build_exact_count_check("drifting merchants", 58, 58), "plans"
+        )
+
+
+class TestCheckCountMatches:
+    """Tests of check_count_matches."""
+
+    SOURCE_REASON = "rows were lost or added between the versions and the files"
+    """The reason the merchants source gives."""
+
+    def test_check_count_matches_short_raises_error(self) -> None:
+        """A count below its expected value stops the job, naming both and the reason."""
+        short_check = build_exact_count_check("rows", 2349, 2350)
+
+        with pytest.raises(
+            ValueError,
+            match=re.escape(
+                "the source table's rows: 2349, expected 2350; "
+                "rows were lost or added between the versions and the files"
+            ),
+        ):
+            check_count_matches(short_check, "source table", self.SOURCE_REASON)
+
+    def test_check_count_matches_too_many_raises_error(self) -> None:
+        """A count above its expected value stops the job too."""
+        long_check = build_exact_count_check("rows", 2351, 2350)
+
+        with pytest.raises(
+            ValueError,
+            match=re.escape("the source table's rows: 2351, expected 2350;"),
+        ):
+            check_count_matches(long_check, "source table", self.SOURCE_REASON)
+
+    def test_check_count_matches_equal_passes(self) -> None:
+        """A count at its expected value passes."""
+        check_count_matches(
+            build_exact_count_check("rows", 2350, 2350),
+            "source table",
+            self.SOURCE_REASON,
+        )

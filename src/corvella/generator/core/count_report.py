@@ -95,8 +95,11 @@ class CountReport:
             logger.warning(count_check.format_line())
 
 
-def check_exact_count(count_check: CountCheck, table_name: str) -> None:
-    """Check that an exact count is not short: too few merchants qualified.
+def check_count_not_below_expected(count_check: CountCheck, table_name: str) -> None:
+    """Check that a planner picked as many merchants as asked: none too few qualified.
+
+    A planner that picks up to N eligible merchants can never pick more than N,
+    so only a short count is an error.
 
     Args:
         count_check: A check built by `build_exact_count_check`.
@@ -168,4 +171,27 @@ def build_share_count_check(
     """
     return build_random_count_check(
         name, actual_count, chance_count * share, chance_count * share * (1 - share)
+    )
+
+
+def check_count_matches(count_check: CountCheck, table_name: str, reason: str) -> None:
+    """Check that a count equals its expected value, in either direction.
+
+    Used where the count can only differ through a bug, such as a source table
+    that must hold one row per version arriving in the window.
+
+    Args:
+        count_check: A check built by `build_exact_count_check`.
+        table_name: What was counted, for the message, such as `source table`.
+        reason: What a difference means, for the message, such as `rows were
+            lost or added between the versions and the files`.
+
+    Raises:
+        ValueError: If the actual count differs from the expected one.
+    """
+    if count_check.actual_count == count_check.expected_count:
+        return
+    raise ValueError(
+        f"the {table_name}'s {count_check.name}: {count_check.actual_count}, "
+        f"expected {count_check.expected_count:.0f}; {reason}"
     )

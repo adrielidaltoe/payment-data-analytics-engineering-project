@@ -80,6 +80,8 @@ Disputes and alerts come from the network side, which knows only the `acquirer_r
 | 9 | Know Your Customer system | `merchants` | JSON Lines | Day (only merchants created or changed that day) | 05:00 UTC the next day |
 | 10 | Internal ledger | `merchant_balances` | CSV | Day | 06:00 UTC the next day |
 
+A day with no merchant created or changed has no `merchants` file: the Know Your Customer system sends a file only when the day has changes, weekends included.
+
 **SRC-F.2 File names** carry the source and the arrival time, so the replay job can release files up to any simulated hour without opening them: `<source>_<YYYYMMDD>T<HH>.<ext>`, for example `gateway_authorizations_20260814T16.json` or `settlement_20260817T10.csv`. The settlement file keeps the acquirer's own name in its `file_name` column.
 
 **SRC-F.3 Folder layout**, the same in `source_history` and `inbox`:
