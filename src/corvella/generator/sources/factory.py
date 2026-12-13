@@ -8,14 +8,40 @@ source's task adds one builder.
 
 from collections.abc import Callable, Mapping
 
+from corvella.generator.arrival_policy import NextDayFiles
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
+from corvella.generator.sources.merchants import (
+    EXTRACT_DATE_COLUMN,
+    MERCHANTS_ARRIVAL_HOUR,
+    MerchantsSource,
+)
+from corvella.generator.writers import JsonLinesWriter
 
 SourceBuilder = Callable[[GenerationScenario, BusinessCalendar], SourceGenerator]
 """Builds one source's generator, with its policy, traps and writer."""
 
-SOURCE_BUILDERS: dict[str, SourceBuilder] = {}
+
+def build_merchants_source(
+    scenario: GenerationScenario, calendar: BusinessCalendar
+) -> MerchantsSource:
+    """Build the merchants source: next-day files at 05:00 UTC, no traps, JSON Lines.
+
+    Args:
+        scenario: The run's settings.
+        calendar: US Eastern business days and hours.
+
+    Returns:
+        The merchants source's generator.
+    """
+    arrival_policy = NextDayFiles(
+        scenario, calendar, "merchants", EXTRACT_DATE_COLUMN, MERCHANTS_ARRIVAL_HOUR
+    )
+    return MerchantsSource(arrival_policy, [], JsonLinesWriter())
+
+
+SOURCE_BUILDERS: dict[str, SourceBuilder] = {"merchants": build_merchants_source}
 """The builder of each source, by source name; one entry per source."""
 
 

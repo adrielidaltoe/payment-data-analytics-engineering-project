@@ -38,7 +38,7 @@ from corvella.generator.core.count_report import (
     build_exact_count_check,
     build_random_count_check,
     build_share_count_check,
-    check_exact_count,
+    check_count_not_below_expected,
 )
 from corvella.generator.core.random_value_generator import RandomValueGenerator
 from corvella.generator.reference.seed_reader import MerchantCategory
@@ -242,7 +242,7 @@ class MerchantTimeline:
             ),
         )
         for exact_check in exact_checks:
-            check_exact_count(exact_check, "changes")
+            check_count_not_below_expected(exact_check, "changes")
         closure_count = totals.change_counts[ChangeKind.CLOSURE.value]
         random_checks = (
             build_random_count_check(

@@ -6,7 +6,7 @@ import pytest
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import StructType
 
-from corvella.generator.arrival_policy import HourlyFiles
+from corvella.generator.arrival_policy import HourlyFiles, NextDayFiles
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
@@ -15,6 +15,7 @@ from corvella.generator.sources.factory import (
     SourceBuilder,
     SourceGeneratorFactory,
 )
+from corvella.generator.sources.merchants import MerchantsSource
 from corvella.generator.writers import JsonLinesWriter
 
 SCENARIO = GenerationScenario(
@@ -147,6 +148,16 @@ class TestSourceGeneratorFactory:
         )
         assert factory.get_source_names() == ["captures", "voids"]
 
-    def test_default_registry_is_empty(self, calendar: BusinessCalendar) -> None:
-        assert SOURCE_BUILDERS == {}
-        assert SourceGeneratorFactory(SCENARIO, calendar).get_source_names() == []
+    def test_default_registry_has_merchants(self, calendar: BusinessCalendar) -> None:
+        """SRC-F.1: the registry builds the merchants source with next-day files,
+        no traps and the JSON Lines writer."""
+        factory = SourceGeneratorFactory(SCENARIO, calendar)
+
+        generator = factory.create("merchants")
+
+        assert list(SOURCE_BUILDERS) == ["merchants"]
+        assert factory.get_source_names() == ["merchants"]
+        assert isinstance(generator, MerchantsSource)
+        assert isinstance(generator.arrival_policy, NextDayFiles)
+        assert generator.traps == ()
+        assert isinstance(generator.writer, JsonLinesWriter)
