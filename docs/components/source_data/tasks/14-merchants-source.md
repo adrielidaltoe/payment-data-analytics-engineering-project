@@ -1,6 +1,6 @@
 # Task 14: Merchants source (Source 9)
 
-**Status:** in progress · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#45](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/45) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -177,4 +177,10 @@ No new value checks: the version builder already stops the job on values it can'
 
 ## Result
 
-—
+- **The spec run (seed 42, 1%):** 2,350 rows over the history, within SRC-V.1's 2,160 to 2,640; the report's rows check matches exactly. The 2 versions extracted on `end_date` are dropped (SRC-C.1).
+  - The initial extract is 300 rows, one per merchant, in one file on 2024-07-04 at 05:00 UTC (SRC-9.9).
+  - Every onboarding record arrives the morning after its onboarding date (SRC-9.7); every backdated change arrives 1 to 3 days later than on time (SRC-9.8).
+- **Shared code:** `check_exact_count` is now `check_count_not_below_expected`; the new `check_count_matches` checks a count in both directions. pytest runs with `--import-mode=importlib`.
+- **Spec:** SRC-F.1 says a day without merchant changes has no file.
+- **Tests:** 525 pass locally and in CI (lint and unit tests, bundle validate and dbt build), with 100% line coverage. Every rule this task names is referenced by a test.
+- **`/code-review`:** findings 2 to 4 fixed; finding 1 kept as decision C1 (decision H).
