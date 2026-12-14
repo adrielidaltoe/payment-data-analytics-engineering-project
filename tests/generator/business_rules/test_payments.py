@@ -2,7 +2,6 @@ import math
 import re
 import statistics
 from collections import Counter
-from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -15,9 +14,7 @@ from pyspark.sql.types import StructField, StructType
 
 from corvella.generator.business_rules import payments as payments_module
 from corvella.generator.business_rules.payment_volume import (
-    MERCHANT_DAY_COLUMN_TYPES,
     PAYMENT_SLOT_COLUMN_TYPES,
-    PaymentVolume,
 )
 from corvella.generator.business_rules.payments import (
     CARD_BINS,
@@ -40,8 +37,6 @@ MARCH_2026 = SaleMonth(first_day=date(2026, 3, 1), last_day=date(2026, 3, 31))
 """A sale month with the spring daylight saving change, on 8 March."""
 
 SEGMENTS = ("ecommerce", "subscriptions", "restaurants", "retail")
-
-MERCHANTS_PER_SEGMENT = 10
 
 SPREAD_STANDARD_DEVIATIONS = 4
 """Width of a share's allowed range, in standard deviations."""
@@ -74,31 +69,6 @@ def payment_builder(calendar: BusinessCalendar) -> PaymentBuilder:
     return PaymentBuilder(SMALL_SCENARIO, calendar)
 
 
-def make_merchant_days(spark: SparkSession, sale_month: SaleMonth) -> DataFrame:
-    """Make 10 merchants per segment, each selling every day of the month."""
-    schema = StructType(
-        [
-            StructField(column_name, column_type)
-            for column_name, column_type in MERCHANT_DAY_COLUMN_TYPES.items()
-        ]
-    )
-    month_days = (sale_month.last_day - sale_month.first_day).days + 1
-    rows = [
-        (
-            f"mer_{segment_position * 100 + merchant_position:05d}",
-            sale_month.first_day + timedelta(days=offset),
-            segment,
-            "5999",
-            1.0,
-            0,
-        )
-        for segment_position, segment in enumerate(SEGMENTS, start=1)
-        for merchant_position in range(1, MERCHANTS_PER_SEGMENT + 1)
-        for offset in range(month_days)
-    ]
-    return spark.createDataFrame(rows, schema)
-
-
 def make_slots(
     spark: SparkSession,
     slots: list[tuple[str, date, str, int]],
@@ -123,19 +93,13 @@ def make_slots(
 
 @pytest.fixture(scope="module")
 def payment_month(
-    spark: SparkSession, calendar: BusinessCalendar, payment_builder: PaymentBuilder
-) -> Iterator[PaymentMonth]:
-    """Build the payments of 40 hand-made merchants over March 2026, about 15,000."""
-    payment_volume = PaymentVolume(SMALL_SCENARIO, calendar)
-    merchant_payment_date_counts = payment_volume.count_merchant_payment_dates(
-        make_merchant_days(spark, MARCH_2026), MARCH_2026
-    ).cache()
-    payments = payment_builder.build_payments(
-        payment_volume.build_payment_slots(merchant_payment_date_counts), MARCH_2026
-    ).cache()
-    yield PaymentMonth(payments, merchant_payment_date_counts, payments.collect())
-    payments.unpersist()
-    merchant_payment_date_counts.unpersist()
+    month_payments: DataFrame, month_payment_date_counts: DataFrame
+) -> PaymentMonth:
+    """Return the shared hand-made month: 40 merchants over March 2026, about 15,600
+    payments (see conftest.py; same scenario as SMALL_SCENARIO)."""
+    return PaymentMonth(
+        month_payments, month_payment_date_counts, month_payments.collect()
+    )
 
 
 def assert_share_close(count: int, total: int, share: float) -> None:
@@ -148,12 +112,13 @@ class TestPaymentBuilder:
     """Tests of PaymentBuilder: each payment's authorization and the month's report."""
 
     def test_build_payments_columns_in_order(self, payment_month: PaymentMonth) -> None:
-        """SRC-1.1: the authorization columns with their types, then segment."""
+        """SRC-1.1: the authorization columns with their types, then segment and
+        sequence_number."""
         assert {
             field.name: field.dataType for field in payment_month.payments.schema.fields
         } == PAYMENT_COLUMN_TYPES
         assert payment_month.payments.columns == list(PAYMENT_COLUMN_TYPES)
-        assert payment_month.payments.columns[-1] == "segment"
+        assert payment_month.payments.columns[-2:] == ["segment", "sequence_number"]
 
     def test_build_payments_ids_unique_and_formatted(
         self, payment_month: PaymentMonth

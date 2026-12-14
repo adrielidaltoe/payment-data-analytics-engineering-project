@@ -437,7 +437,7 @@ At 1% scale, over the 24-month window (the warm-up adds about 15% to the payment
 | --- | --- | --- |
 | Gateway authorizations | about 5,000 | about 3.65 million |
 | Gateway captures | about 4,530 | about 3.3 million |
-| Gateway voids | about 50 | about 35,000 |
+| Gateway voids | about 36 | about 26,000 |
 | Gateway refunds | about 140 | about 100,000 |
 | Settlement lines | about 6,600 per file | about 3.4 million |
 | Dispute notifications | 14 to 21 new disputes, about 25 notices | about 19,000 notices (about 12,500 disputes) |
