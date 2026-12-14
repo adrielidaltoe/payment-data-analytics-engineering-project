@@ -1,6 +1,6 @@
 # Task 16: Payment paths and settlement
 
-**Status:** code done, waiting for CI · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#48](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/48) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -466,6 +466,6 @@ Options:
   - captures report: captures per day 459 over 31 days (the spec's 453 a day at this scale); partial captures 103 (expected 107, range 66 to 147) ok
   - voids report: voids per day 3.3 over 31 days (the spec's 3.6 a day at this scale)
   - settlement report: batches settled the second business day 242 (expected 259, range 201 to 317) ok
-- **Tests:** 625 pass locally, with 100% line coverage; ruff and mypy are clean. The rule coverage command now finds tests for SRC-G.1, SRC-G.3, SRC-G.4, SRC-1.9, SRC-2.2 to SRC-2.4, SRC-3.2 to SRC-3.5, SRC-5.2 to SRC-5.4 and SRC-L.1, and no unknown IDs. SRC-2.1, SRC-3.1, SRC-5.1, SRC-5.5 and SRC-5.6 stay for tasks 18, 19 and 22.
+- **Tests:** 625 pass locally and in CI (lint and unit tests, bundle validate and dbt build), with 100% line coverage; ruff and mypy are clean. The rule coverage command now finds tests for SRC-G.1, SRC-G.3, SRC-G.4, SRC-1.9, SRC-2.2 to SRC-2.4, SRC-3.2 to SRC-3.5, SRC-5.2 to SRC-5.4 and SRC-L.1, and no unknown IDs. SRC-2.1, SRC-3.1, SRC-5.1, SRC-5.5 and SRC-5.6 stay for tasks 18, 19 and 22.
 - **`/code-review`:** findings 1 and 2 fixed as decision Q, finding 3 as decision P, finding 4 kept as decision O, nits 6 and 7 fixed and nit 5 kept (decision R).
 - **Not yet:** the run on the spec run's full months (task 29).
