@@ -194,6 +194,36 @@ class TestBusinessCalendar:
 
         assert business_days == [True, True, True, True, True, False, False]
 
+    def test_get_eastern_seconds_after_midnight_follows_daylight_saving(
+        self, spark: SparkSession, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-C.5: 15:00 UTC is 11:00 Eastern in summer and 10:00 in winter."""
+        timestamps = [
+            (build_utc_datetime(2026, 8, 17, 15, 0, 0),),
+            (build_utc_datetime(2026, 1, 12, 15, 0, 0),),
+            (build_utc_datetime(2026, 1, 13, 4, 59, 59),),
+        ]
+
+        seconds = compute_values(
+            spark,
+            timestamps,
+            "event_ts timestamp",
+            calendar.get_eastern_seconds_after_midnight(F.col("event_ts")),
+        )
+
+        assert seconds == [11 * 3600, 10 * 3600, 86399]
+
+    def test_get_weekday_index_monday_to_sunday(
+        self, spark: SparkSession, calendar: BusinessCalendar
+    ) -> None:
+        week = [(MONDAY + timedelta(days=offset),) for offset in range(7)]
+
+        weekday_indexes = compute_values(
+            spark, week, "on_date date", calendar.get_weekday_index(F.col("on_date"))
+        )
+
+        assert weekday_indexes == [0, 1, 2, 3, 4, 5, 6]
+
     def test_roll_to_business_day_moves_weekend_to_monday(
         self, spark: SparkSession, calendar: BusinessCalendar
     ) -> None:
@@ -411,6 +441,11 @@ class TestBusinessCalendar:
                 "build_utc_timestamp_seconds",
                 "seconds_after_midnight is null in build_utc_timestamp",
             ),
+            ("get_weekday_index", "on_date is null in get_weekday_index"),
+            (
+                "get_eastern_seconds_after_midnight",
+                "timestamp is null in get_eastern_seconds_after_midnight",
+            ),
             ("is_business_day", "on_date is null in is_business_day"),
             ("roll_to_business_day", "on_date is null in roll_to_business_day"),
             ("add_business_days_date", "on_date is null in add_business_days"),
@@ -437,6 +472,10 @@ class TestBusinessCalendar:
             "build_utc_timestamp_date": calendar.build_utc_timestamp(null_date, 0),
             "build_utc_timestamp_seconds": calendar.build_utc_timestamp(
                 F.lit(MONDAY), F.lit(None).cast("int")
+            ),
+            "get_weekday_index": calendar.get_weekday_index(null_date),
+            "get_eastern_seconds_after_midnight": (
+                calendar.get_eastern_seconds_after_midnight(null_timestamp)
             ),
             "is_business_day": calendar.is_business_day(null_date),
             "roll_to_business_day": calendar.roll_to_business_day(null_date),

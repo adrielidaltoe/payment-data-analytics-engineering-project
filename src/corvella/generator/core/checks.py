@@ -5,6 +5,7 @@ fast with the same message wherever the check runs.
 """
 
 import re
+from collections.abc import Mapping
 from datetime import date, datetime
 
 from pyspark.sql import DataFrame, SparkSession
@@ -92,6 +93,22 @@ def check_column_type(
             f"{column_name} must be a {expected_type.typeName()}, "
             f"got {column_type.simpleString()}"
         )
+
+
+def check_column_types(table: DataFrame, column_types: Mapping[str, DataType]) -> None:
+    """Check that a table has each of the columns, with its type.
+
+    Args:
+        table: The table that must hold the columns.
+        column_types: The columns, with their Spark types, as `check_column_type`
+            takes them.
+
+    Raises:
+        KeyError: If a column is not in the table.
+        TypeError: If a column has another type.
+    """
+    for column_name, column_type in column_types.items():
+        check_column_type(table, column_name, column_type)
 
 
 def check_date(value: object, setting_name: str) -> None:

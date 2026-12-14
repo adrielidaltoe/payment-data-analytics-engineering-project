@@ -73,7 +73,10 @@ class BusinessCalendar:
 
         On the days daylight saving time changes, Eastern times from 1:00 to
         3:00 are missing or repeated; Spark moves a missing time forward and
-        takes the first of a repeated one. No rule uses those hours.
+        takes the first of a repeated one. Card-not-present payments use those
+        hours (task 15, decision D): on the March change day a payment drawn
+        at 2:xx is stored as 3:xx, and on the November change day every 1:xx
+        payment falls in the first 1:00 hour, so the second one has none.
 
         Args:
             eastern_date: Column of dates.
@@ -115,6 +118,32 @@ class BusinessCalendar:
         return _fail_if_null(
             eastern_date, "eastern_date", "build_utc_timestamp", utc_timestamp
         )
+
+    def get_eastern_seconds_after_midnight(self, timestamp: Column) -> Column:
+        """Get the US Eastern time of day of a UTC timestamp, in seconds after midnight.
+
+        Args:
+            timestamp: Column of UTC timestamps.
+
+        Returns:
+            An `int` column expression, from 0 to 86399.
+        """
+        seconds = _get_eastern_seconds(timestamp)
+        return _fail_if_null(
+            timestamp, "timestamp", "get_eastern_seconds_after_midnight", seconds
+        )
+
+    def get_weekday_index(self, on_date: Column) -> Column:
+        """Get the day of the week of a date, from 0 (Monday) to 6 (Sunday).
+
+        Args:
+            on_date: Column of dates.
+
+        Returns:
+            An `int` column expression.
+        """
+        weekday_index = _get_weekday_index(on_date)
+        return _fail_if_null(on_date, "on_date", "get_weekday_index", weekday_index)
 
     def is_business_day(self, on_date: Column) -> Column:
         """Check whether a date is a business day: Monday to Friday (SRC-C.6).
@@ -242,11 +271,7 @@ class BusinessCalendar:
             A `boolean` column expression.
         """
         eastern_timestamp = F.from_utc_timestamp(timestamp, EASTERN_TIME_ZONE)
-        seconds = (
-            F.hour(eastern_timestamp) * 3600
-            + F.minute(eastern_timestamp) * 60
-            + F.second(eastern_timestamp)
-        )
+        seconds = _get_eastern_seconds(timestamp)
         is_in_hours = (
             (_get_weekday_index(F.to_date(eastern_timestamp)) < _SATURDAY_INDEX)
             & (seconds >= WORKING_HOURS_START_SECONDS)
@@ -313,6 +338,23 @@ def _fail_if_not_whole(value: Column, value_name: str, result: Column) -> Column
     )
     return F.when(value != F.floor(value), F.raise_error(not_whole_message)).otherwise(
         result
+    )
+
+
+def _get_eastern_seconds(timestamp: Column) -> Column:
+    """Get the US Eastern time of day of a UTC timestamp, in seconds after midnight.
+
+    Args:
+        timestamp: Column of UTC timestamps.
+
+    Returns:
+        An `int` column expression, from 0 to 86399.
+    """
+    eastern_timestamp = F.from_utc_timestamp(timestamp, EASTERN_TIME_ZONE)
+    return (
+        F.hour(eastern_timestamp) * 3600
+        + F.minute(eastern_timestamp) * 60
+        + F.second(eastern_timestamp)
     )
 
 
