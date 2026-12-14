@@ -377,6 +377,33 @@ class TestIdFactory:
                 id_factory.build_batch_id(F.col("batch_date"), F.col("merchant_id"))
             ).collect()
 
+    def test_read_batch_date_reads_built_id(
+        self, spark: SparkSession, id_factory: IdFactory
+    ) -> None:
+        """SRC-C.12: a batch ID gives back its batch date; a null ID gives null."""
+        batch_ids = spark.createDataFrame(
+            [("bat_20260815_00412",), (None,)], "batch_id string"
+        )
+
+        batch_dates = batch_ids.select(
+            id_factory.read_batch_date(F.col("batch_id"))
+        ).collect()
+
+        assert [row[0] for row in batch_dates] == [date(2026, 8, 15), None]
+
+    def test_read_batch_date_invalid_batch_id_raises_error(
+        self, spark: SparkSession, id_factory: IdFactory
+    ) -> None:
+        """SRC-C.12: a batch ID in another format stops the job, naming it."""
+        batch_ids = spark.createDataFrame([("bat_2026_00412",)], "batch_id string")
+
+        with pytest.raises(
+            SparkRuntimeException,
+            match="batch_id must be bat_, 8 date digits, _ and 5 digits, got "
+            "'bat_2026_00412'",
+        ):
+            batch_ids.select(id_factory.read_batch_date(F.col("batch_id"))).collect()
+
     def test_build_acquirer_reference_matches_spec_example(
         self, spark: SparkSession, id_factory: IdFactory
     ) -> None:

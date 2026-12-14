@@ -3,7 +3,8 @@
 `PaymentBuilder` takes the payment slots of one sale month, built by
 `PaymentVolume`, and fills in everything the authorization says (SRC-1.1 to
 SRC-1.8): IDs, channel, time, amount, card, risk score and whether it was
-approved. Task 16 adds what happens after: capture, void, expiry, settlement.
+approved. `payment_lifecycle.py` adds what happens after: capture, void, expiry,
+settlement.
 """
 
 from dataclasses import dataclass
@@ -11,7 +12,13 @@ from decimal import Decimal
 
 import pyspark.sql.functions as F
 from pyspark.sql import DataFrame
-from pyspark.sql.types import DataType, DecimalType, StringType, TimestampType
+from pyspark.sql.types import (
+    DataType,
+    DecimalType,
+    LongType,
+    StringType,
+    TimestampType,
+)
 
 from corvella.generator.business_rules.payment_volume import (
     FULL_SCALE_DAILY_PAYMENTS,
@@ -43,6 +50,9 @@ CARD_PRESENT_SEGMENTS = ("restaurants", "retail")
 
 CARD_PRESENT_SHARE = 0.9
 """Share of card-present payments in `CARD_PRESENT_SEGMENTS` (SRC-1.5)."""
+
+CARD_PRESENT_CHANNEL = "card_present"
+"""The `channel` of a payment made with the card in the shop or restaurant."""
 
 HOUR_WEIGHTS_BY_CHANNEL: dict[str, tuple[int, ...]] = {
     "card_not_present": (
@@ -145,9 +155,12 @@ PAYMENT_COLUMN_TYPES: dict[str, DataType] = {
     "decline_source": StringType(),
     "auth_code": StringType(),
     "segment": StringType(),
+    SEQUENCE_NUMBER_COLUMN: LongType(),
 }
 """The columns of the payments table, in order: the SRC-1.1 columns, then the
-hidden `segment` that later tasks read (decision J)."""
+hidden `segment` that later tasks read (decision J), and the hidden
+`sequence_number` that the capture and void IDs and the acquirer reference are
+built from (task 16, decision C)."""
 
 PAYMENT_COLUMNS = tuple(PAYMENT_COLUMN_TYPES)
 """The columns of the payments table, in order."""
@@ -396,7 +409,8 @@ class PaymentBuilder:
             sale_month: The month, for the sequence numbers.
 
         Returns:
-            `payment_slots` with `payment_id` and `authorization_id`.
+            `payment_slots` with `sequence_number`, `payment_id` and
+            `authorization_id`.
         """
         sequence_number = F.col(SEQUENCE_NUMBER_COLUMN)
         return (
@@ -413,7 +427,6 @@ class PaymentBuilder:
                     CodedPrefix.AUTHORIZATION, sequence_number
                 ),
             )
-            .drop(SEQUENCE_NUMBER_COLUMN)
         )
 
     def _add_channel(self, payments: DataFrame) -> DataFrame:

@@ -113,7 +113,13 @@ src/corvella/generator/
 │   ├── merchant_changes.py  the changes format shared by planners and builder
 │   ├── merchant_versions.py MerchantVersionBuilder: any changes → SCD2 versions
 │   ├── payment_volume.py    PaymentVolume: merchant sale days and payments per merchant per day
-│   ├── payments.py          PaymentBuilder: authorization, then capture, void, expiry, settlement
+│   ├── payments.py          PaymentBuilder: each payment's authorization
+│   ├── payment_path_format.py  the payment path format shared by the four steps below
+│   ├── payment_paths.py     PaymentPathAssigner: the path of each payment
+│   ├── captures.py          CaptureBuilder: capture and end-of-day batch
+│   ├── voids.py             VoidBuilder: voids before and after capture
+│   ├── settlement.py        SettlementBuilder: settlement date, acquirer reference, fees
+│   ├── payment_lifecycle.py build_payment_paths: runs the four steps in order
 │   ├── refunds.py           refunds of settled payments
 │   ├── alerts.py            early alerts and the refunds they trigger
 │   ├── disputes.py          disputed sales, rounds, outcomes, case timing
@@ -179,7 +185,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 - [x] **[13c. Drifting merchants](tasks/13c-drifting-merchants.md).** The drifting merchants, picked and scheduled as in [Behaviors the generator must build in](spec.md#behaviors-the-generator-must-build-in), Risk's late tier raise, and the third of them suspended then closed, applied to the timeline's changes before the versions are built. Risk's reaction follows each merchant's planned drift, not the disputes actually generated, so merchants don't depend on disputes.
 - [x] **[14. Merchants source (Source 9)](tasks/14-merchants-source.md).** Daily change extract, 05:00 UTC the next day, weekends included and no file for a day without changes; the first source written through `SourceGenerator` and the factory.
 - [x] **[15. Payment volume and authorizations](tasks/15-payment-volume-and-authorizations.md).** `business_rules/payment_volume.py`: the days each merchant sells (from onboarding, not while suspended or closed) and payments per merchant per day (growth, weekly pattern, season). `business_rules/payments.py`: card data, amounts, approvals, declines and risk engine blocks.
-- [ ] **16. Payment paths and settlement.** Capture, void, expiry, batches closed at 23:00 US Eastern, settlement date, fees and acquirer reference.
+- [x] **[16. Payment paths and settlement](tasks/16-payment-paths-and-settlement.md).** Each approved payment's path (`payment_paths.py`), its capture and batch closed at 23:00 US Eastern (`captures.py`), its void (`voids.py`), and its settlement date, acquirer reference and fees (`settlement.py`), sharing `payment_path_format.py` and run in order by `payment_lifecycle.py`.
 - [ ] **17. Gateway authorizations source (Source 1).**
 - [ ] **18. Gateway captures and voids sources (Sources 2 and 3).**
 - [ ] **19. Refunds.** `business_rules/refunds.py`: ordinary refunds after settlement, never more than the captured amount.

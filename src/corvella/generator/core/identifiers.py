@@ -265,6 +265,29 @@ class IdFactory:
             .otherwise(batch_id)
         )
 
+    def read_batch_date(self, batch_id: Column) -> Column:
+        """Read the batch date back from a batch ID, such as `bat_20260815_00412`.
+
+        Args:
+            batch_id: Column of batch IDs, as `build_batch_id` builds them.
+
+        Returns:
+            A `date` column expression, null when `batch_id` is null.
+        """
+        invalid_batch_message = F.concat(
+            F.lit("batch_id must be bat_, 8 date digits, _ and 5 digits, got '"),
+            batch_id,
+            F.lit("'"),
+        )
+        return (
+            F.when(batch_id.isNull(), F.lit(None).cast("date"))
+            .when(
+                ~batch_id.rlike(r"^bat_[0-9]{8}_[0-9]{5}$"),
+                F.raise_error(invalid_batch_message),
+            )
+            .otherwise(F.to_date(F.substring(batch_id, len("bat_") + 1, 8), "yyyyMMdd"))
+        )
+
     def build_acquirer_reference(
         self, clearing_date: Column, sequence_number: Column
     ) -> Column:
