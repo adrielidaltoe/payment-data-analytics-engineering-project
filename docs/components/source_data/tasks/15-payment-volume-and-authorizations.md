@@ -1,6 +1,6 @@
 # Task 15: Payment volume and authorizations
 
-**Status:** code done, waiting for review and PR · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#47](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/47) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -423,5 +423,5 @@ Options:
   - approved: 14378 (expected 14366, range 14230 to 14501) ok
   - issuer declines: 1176 (expected 1186, range 1054 to 1319) ok
   - risk engine blocks: 61 (expected 63, range 31 to 95) ok
-- **Tests:** 581 pass locally, with 100% line coverage. The rule coverage command now finds tests for SRC-G.2, SRC-1.1 to SRC-1.8 and SRC-C.8, and no unknown IDs.
+- **Tests:** 581 pass locally and in CI (lint and unit tests, bundle validate and dbt build), with 100% line coverage. The rule coverage command now finds tests for SRC-G.2, SRC-1.1 to SRC-1.8 and SRC-C.8, and no unknown IDs.
 - **Not yet:** a run on the spec run's full months; that happens when task 29 saves the tables.
