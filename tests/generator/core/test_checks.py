@@ -7,6 +7,7 @@ from pyspark.sql.types import ArrayType, DateType, DecimalType, StringType
 
 from corvella.generator.core.checks import (
     check_column_type,
+    check_column_types,
     check_date,
     check_date_order,
     check_lowercase_name,
@@ -120,6 +121,31 @@ class TestCheckColumnType:
         ):
             check_column_type(
                 build_amount_table(spark, "decimal(10,2)"), "amount", DecimalType(18, 2)
+            )
+
+
+class TestCheckColumnTypes:
+    """Tests of check_column_types."""
+
+    def test_check_column_types_all_present_pass(self, spark: SparkSession) -> None:
+        check_column_types(
+            build_table(spark), {"row_key": StringType(), "event_ts": StringType()}
+        )
+
+    def test_check_column_types_missing_column_raises_error(
+        self, spark: SparkSession
+    ) -> None:
+        with pytest.raises(KeyError, match="the table has no arrival_ts column"):
+            check_column_types(
+                build_table(spark), {"row_key": StringType(), "arrival_ts": StringType()}
+            )
+
+    def test_check_column_types_other_type_raises_error(
+        self, spark: SparkSession
+    ) -> None:
+        with pytest.raises(TypeError, match="event_ts must be a date, got string"):
+            check_column_types(
+                build_table(spark), {"row_key": StringType(), "event_ts": DateType()}
             )
 
 
