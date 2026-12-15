@@ -23,7 +23,7 @@ from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.core.count_report import build_share_count_check
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.factory import (
-    build_gateway_authorizations_source,
+    build_gateway_source,
     build_merchants_source,
 )
 from corvella.generator.sources.gateway_authorizations import (
@@ -139,7 +139,11 @@ def authorizations_source(
     month_scenario: GenerationScenario, month_calendar: BusinessCalendar
 ) -> GatewayAuthorizationsSource:
     """Return the authorizations source, as the factory builds it."""
-    return build_gateway_authorizations_source(month_scenario, month_calendar)
+    source = build_gateway_source(
+        GatewayAuthorizationsSource, month_scenario, month_calendar
+    )
+    assert isinstance(source, GatewayAuthorizationsSource)
+    return source
 
 
 @pytest.fixture(scope="module")

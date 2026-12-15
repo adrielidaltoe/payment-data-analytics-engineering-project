@@ -19,10 +19,13 @@ from corvella.generator.sources.factory import (
 from corvella.generator.sources.gateway_authorizations import (
     GatewayAuthorizationsSource,
 )
+from corvella.generator.sources.gateway_captures import GatewayCapturesSource
 from corvella.generator.sources.gateway_delivery_shares import (
     GATEWAY_LATE_FILE_SHARE,
     GATEWAY_RESEND_SHARE,
 )
+from corvella.generator.sources.gateway_source import GatewaySource
+from corvella.generator.sources.gateway_voids import GatewayVoidsSource
 from corvella.generator.sources.merchants import MerchantsSource
 from corvella.generator.writers import JsonLinesWriter
 
@@ -34,6 +37,13 @@ SCENARIO = GenerationScenario(
     dispute_window_days=120,
 )
 """The spec's settings."""
+
+GATEWAY_SOURCE_CLASSES: dict[str, type[GatewaySource]] = {
+    "gateway_authorizations": GatewayAuthorizationsSource,
+    "gateway_captures": GatewayCapturesSource,
+    "gateway_voids": GatewayVoidsSource,
+}
+"""Each gateway source's class, by source name, in the registry's order."""
 
 
 class NamedSource(SourceGenerator):
@@ -156,29 +166,42 @@ class TestSourceGeneratorFactory:
         )
         assert factory.get_source_names() == ["captures", "voids"]
 
-    def test_default_registry_has_merchants_and_authorizations(
+    def test_default_registry_has_every_source_built(
         self, calendar: BusinessCalendar
     ) -> None:
-        """SRC-F.1, SRC-B.5, SRC-T.1: the registry builds the merchants source with
-        next-day files and no traps, and the authorizations source with hourly
-        files 0.5% late and 0.1% resent duplicates, both with the JSON Lines
-        writer."""
+        """SRC-F.1: the registry builds the merchants source with next-day files and
+        no traps, and the three gateway sources, each with the JSON Lines writer."""
         factory = SourceGeneratorFactory(SCENARIO, calendar)
 
         merchants = factory.create("merchants")
-        authorizations = factory.create("gateway_authorizations")
 
-        assert list(SOURCE_BUILDERS) == ["gateway_authorizations", "merchants"]
-        assert factory.get_source_names() == ["gateway_authorizations", "merchants"]
+        assert list(SOURCE_BUILDERS) == [*GATEWAY_SOURCE_CLASSES, "merchants"]
+        assert factory.get_source_names() == [*GATEWAY_SOURCE_CLASSES, "merchants"]
         assert isinstance(merchants, MerchantsSource)
         assert isinstance(merchants.arrival_policy, NextDayFiles)
         assert merchants.traps == ()
         assert isinstance(merchants.writer, JsonLinesWriter)
-        assert isinstance(authorizations, GatewayAuthorizationsSource)
-        assert isinstance(authorizations.arrival_policy, HourlyFiles)
-        assert authorizations.arrival_policy._late_share == GATEWAY_LATE_FILE_SHARE
-        assert len(authorizations.traps) == 1
-        assert isinstance(authorizations.traps[0], DuplicateResend)
-        assert authorizations.traps[0]._resend_share == GATEWAY_RESEND_SHARE
-        assert authorizations.traps[0]._arrival_policy is authorizations.arrival_policy
-        assert isinstance(authorizations.writer, JsonLinesWriter)
+
+    @pytest.mark.parametrize("source_name", list(GATEWAY_SOURCE_CLASSES))
+    def test_create_gateway_source_has_late_files_and_resends(
+        self, calendar: BusinessCalendar, source_name: str
+    ) -> None:
+        """SRC-F.1, SRC-B.5, SRC-T.1: each gateway source has hourly files 0.5%
+        late, 0.1% of its events resent on its own ID column, and JSON Lines."""
+        source_class = GATEWAY_SOURCE_CLASSES[source_name]
+
+        generator = SourceGeneratorFactory(SCENARIO, calendar).create(source_name)
+
+        assert isinstance(generator, source_class)
+        assert isinstance(generator.arrival_policy, HourlyFiles)
+        assert generator.arrival_policy._late_share == GATEWAY_LATE_FILE_SHARE
+        assert generator.arrival_policy._source_name == source_name
+        assert generator.arrival_policy._time_column == "event_ts"
+        assert len(generator.traps) == 1
+        resend = generator.traps[0]
+        assert isinstance(resend, DuplicateResend)
+        assert resend._resend_share == GATEWAY_RESEND_SHARE
+        assert resend._source_name == source_name
+        assert resend._id_column == source_class.ID_COLUMN
+        assert resend._arrival_policy is generator.arrival_policy
+        assert isinstance(generator.writer, JsonLinesWriter)
