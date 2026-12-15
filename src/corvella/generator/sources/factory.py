@@ -3,10 +3,11 @@
 Each source has its own schedule, late share, traps and file format (SRC-F.1).
 They are set in one place: `SOURCE_BUILDERS`, a dict from source name to a
 function that builds the source's generator with the spec's settings. Each
-source's task adds one builder.
+source's task adds one builder; the gateway sources share `build_gateway_source`.
 """
 
 from collections.abc import Callable, Mapping
+from functools import partial
 
 from corvella.generator.arrival_policy import HourlyFiles, NextDayFiles
 from corvella.generator.core.calendar import BusinessCalendar
@@ -14,13 +15,15 @@ from corvella.generator.data_traps import DuplicateResend
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
 from corvella.generator.sources.gateway_authorizations import (
-    AUTHORIZATION_ID_COLUMN,
     GatewayAuthorizationsSource,
 )
+from corvella.generator.sources.gateway_captures import GatewayCapturesSource
 from corvella.generator.sources.gateway_delivery_shares import (
     GATEWAY_LATE_FILE_SHARE,
     GATEWAY_RESEND_SHARE,
 )
+from corvella.generator.sources.gateway_source import EVENT_TIME_COLUMN, GatewaySource
+from corvella.generator.sources.gateway_voids import GatewayVoidsSource
 from corvella.generator.sources.merchants import (
     EXTRACT_DATE_COLUMN,
     MERCHANTS_ARRIVAL_HOUR,
@@ -50,36 +53,47 @@ def build_merchants_source(
     return MerchantsSource(arrival_policy, [], JsonLinesWriter())
 
 
-def build_gateway_authorizations_source(
-    scenario: GenerationScenario, calendar: BusinessCalendar
-) -> GatewayAuthorizationsSource:
-    """Build the authorizations source: hourly files, resent duplicates, JSON Lines.
+def build_gateway_source(
+    source_class: type[GatewaySource],
+    scenario: GenerationScenario,
+    calendar: BusinessCalendar,
+) -> GatewaySource:
+    """Build a gateway source: hourly files, resent duplicates, JSON Lines.
 
-    0.5% of the hourly files arrive late (SRC-B.5), and 0.1% of the
-    authorizations are resent in a later file (SRC-T.1).
+    Every gateway source is delivered the same way (SRC-F.1): 0.5% of its
+    hourly files arrive late (SRC-B.5), and 0.1% of its events are resent in a
+    later file, keyed on its ID column (SRC-T.1).
 
     Args:
+        source_class: The gateway source, such as `GatewayCapturesSource`; its
+            `SOURCE_NAME` and `ID_COLUMN` set the policy's and the trap's names.
         scenario: The run's settings.
         calendar: US Eastern business days and hours.
 
     Returns:
-        The gateway authorizations source's generator.
+        The gateway source's generator.
     """
     arrival_policy = HourlyFiles(
-        scenario, calendar, "gateway_authorizations", "event_ts", GATEWAY_LATE_FILE_SHARE
+        scenario,
+        calendar,
+        source_class.SOURCE_NAME,
+        EVENT_TIME_COLUMN,
+        GATEWAY_LATE_FILE_SHARE,
     )
     duplicates = DuplicateResend(
         scenario,
-        "gateway_authorizations",
-        AUTHORIZATION_ID_COLUMN,
+        source_class.SOURCE_NAME,
+        source_class.ID_COLUMN,
         GATEWAY_RESEND_SHARE,
         arrival_policy,
     )
-    return GatewayAuthorizationsSource(arrival_policy, [duplicates], JsonLinesWriter())
+    return source_class(arrival_policy, [duplicates], JsonLinesWriter())
 
 
 SOURCE_BUILDERS: dict[str, SourceBuilder] = {
-    "gateway_authorizations": build_gateway_authorizations_source,
+    "gateway_authorizations": partial(build_gateway_source, GatewayAuthorizationsSource),
+    "gateway_captures": partial(build_gateway_source, GatewayCapturesSource),
+    "gateway_voids": partial(build_gateway_source, GatewayVoidsSource),
     "merchants": build_merchants_source,
 }
 """The builder of each source, by source name; one entry per source."""
