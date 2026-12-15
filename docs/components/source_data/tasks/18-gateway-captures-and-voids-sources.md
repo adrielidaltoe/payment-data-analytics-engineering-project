@@ -1,6 +1,6 @@
 # Task 18: Gateway captures and voids sources (Sources 2 and 3)
 
-**Status:** in progress (task spec approved 2026-12-15) · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#50](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/50) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -247,4 +247,21 @@ Found while coding, approved on 2026-12-15:
 
 ## Result
 
-—
+- **Code:** `GatewaySource` in `sources/gateway_source.py` (decision A1); `GatewayCapturesSource` in `gateway_captures.py` and `GatewayVoidsSource` in `gateway_voids.py`; `GatewayAuthorizationsSource` moved onto `GatewaySource`; one `build_gateway_source` in the factory for the three sources (decision B1). Every capture is written, including those voided after capture (decision C1).
+- **Found while coding:** payments without an event get a placeholder event time, so Spark's merged filters don't stop the job on them (decision D).
+- **Authorizations unchanged:** on the hand-made month, the 733 authorization files written on this branch are byte for byte the same as on `main`, and the report is the same.
+- **Plan:** `gateway_source.py` added to the code layout. **Spec:** unchanged.
+- **The hand-made month (40 merchants, March 2026, scale 0.001):**
+  - Captures:
+    - rows over the history: 14,247 (SRC-V.1 about 3,300,000 on the spec's window)
+    - rows: 14232 (expected 14232) ok
+    - resent duplicates: 15 (expected 14, range 0 to 29) ok
+    - late files: 1 (expected 4, range 0 to 12) ok
+  - Voids:
+    - rows over the history: 103 (SRC-V.1 about 26,000 on the spec's window)
+    - rows: 103 (expected 103) ok
+    - resent duplicates: 0 (expected 0, range 0 to 1) ok
+    - late files: 0 (expected 0, range 0 to 3) ok
+- **Tests:** 663 pass in CI (lint and unit tests, bundle validate and dbt build), with 100% line coverage; ruff, mypy and sqlfluff are clean. The rule coverage command finds tests for SRC-2.1, SRC-2.2, SRC-3.1, SRC-F.1, SRC-F.2, SRC-B.5, SRC-T.1, SRC-C.1 and SRC-C.10, and no unknown IDs.
+- **`/code-review`:** three nits; two fixed, one not changed (see Review).
+- **Not yet:** the refunds and early alerts sources (task 21), the settlement source (task 22), SRC-2.2 and SRC-V.1 on the whole window (task 30).
