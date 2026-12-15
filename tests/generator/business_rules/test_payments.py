@@ -96,7 +96,7 @@ def payment_month(
     month_payments: DataFrame, month_payment_date_counts: DataFrame
 ) -> PaymentMonth:
     """Return the shared hand-made month: 40 merchants over March 2026, about 15,600
-    payments (see conftest.py; same scenario as SMALL_SCENARIO)."""
+    payments (see tests/generator/conftest.py; same scenario as SMALL_SCENARIO)."""
     return PaymentMonth(
         month_payments, month_payment_date_counts, month_payments.collect()
     )

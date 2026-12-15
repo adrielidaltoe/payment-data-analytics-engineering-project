@@ -127,7 +127,11 @@ src/corvella/generator/
 ├── sources/                 how each source system delivers what happened
 │   ├── base.py              SourceGenerator: build_source_table (select → arrival → traps), write_files
 │   ├── factory.py           SourceGeneratorFactory: source name → generator with its strategies
-│   ├── gateway.py           authorizations, captures, voids, refunds (Sources 1 to 4)
+│   ├── gateway_delivery_shares.py   late file and resend shares of the four gateway sources
+│   ├── gateway_authorizations.py    Source 1
+│   ├── gateway_captures.py  Source 2
+│   ├── gateway_voids.py     Source 3
+│   ├── gateway_refunds.py   Source 4
 │   ├── settlement.py        Source 5
 │   ├── dispute_notifications.py   Source 6
 │   ├── early_alerts.py      Source 7
@@ -139,7 +143,7 @@ src/corvella/generator/
 └── writers.py               FileWriter, JsonLinesWriter, CsvWriter
 
 tests/generator/
-├── conftest.py              local SparkSession and the small test scenario
+├── conftest.py              local SparkSession, the small test scenario and the hand-made sale month
 ├── core/, reference/, business_rules/, sources/   one test file per module
 └── test_acceptance.py       the spec's acceptance checks, on the test scenario
 ```
@@ -186,7 +190,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 - [x] **[14. Merchants source (Source 9)](tasks/14-merchants-source.md).** Daily change extract, 05:00 UTC the next day, weekends included and no file for a day without changes; the first source written through `SourceGenerator` and the factory.
 - [x] **[15. Payment volume and authorizations](tasks/15-payment-volume-and-authorizations.md).** `business_rules/payment_volume.py`: the days each merchant sells (from onboarding, not while suspended or closed) and payments per merchant per day (growth, weekly pattern, season). `business_rules/payments.py`: card data, amounts, approvals, declines and risk engine blocks.
 - [x] **[16. Payment paths and settlement](tasks/16-payment-paths-and-settlement.md).** Each approved payment's path (`payment_paths.py`), its capture and batch closed at 23:00 US Eastern (`captures.py`), its void (`voids.py`), and its settlement date, acquirer reference and fees (`settlement.py`), sharing `payment_path_format.py` and run in order by `payment_lifecycle.py`.
-- [ ] **17. Gateway authorizations source (Source 1).**
+- [x] **[17. Gateway authorizations source (Source 1)](tasks/17-gateway-authorizations-source.md).** Hourly JSON Lines files of every attempt, 0.5% late and 0.1% resent, in `gateway_authorizations.py`; the gateway shares in `gateway_delivery_shares.py`.
 - [ ] **18. Gateway captures and voids sources (Sources 2 and 3).**
 - [ ] **19. Refunds.** `business_rules/refunds.py`: ordinary refunds after settlement, never more than the captured amount.
 - [ ] **20. Early alerts.** `business_rules/alerts.py`: alerts on sales 1 to 60 days old, the refunds they trigger (`reason = dispute_alert`), and which expired alerts later become chargebacks.

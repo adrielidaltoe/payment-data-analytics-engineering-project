@@ -8,10 +8,19 @@ source's task adds one builder.
 
 from collections.abc import Callable, Mapping
 
-from corvella.generator.arrival_policy import NextDayFiles
+from corvella.generator.arrival_policy import HourlyFiles, NextDayFiles
 from corvella.generator.core.calendar import BusinessCalendar
+from corvella.generator.data_traps import DuplicateResend
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
+from corvella.generator.sources.gateway_authorizations import (
+    AUTHORIZATION_ID_COLUMN,
+    GatewayAuthorizationsSource,
+)
+from corvella.generator.sources.gateway_delivery_shares import (
+    GATEWAY_LATE_FILE_SHARE,
+    GATEWAY_RESEND_SHARE,
+)
 from corvella.generator.sources.merchants import (
     EXTRACT_DATE_COLUMN,
     MERCHANTS_ARRIVAL_HOUR,
@@ -41,7 +50,38 @@ def build_merchants_source(
     return MerchantsSource(arrival_policy, [], JsonLinesWriter())
 
 
-SOURCE_BUILDERS: dict[str, SourceBuilder] = {"merchants": build_merchants_source}
+def build_gateway_authorizations_source(
+    scenario: GenerationScenario, calendar: BusinessCalendar
+) -> GatewayAuthorizationsSource:
+    """Build the authorizations source: hourly files, resent duplicates, JSON Lines.
+
+    0.5% of the hourly files arrive late (SRC-B.5), and 0.1% of the
+    authorizations are resent in a later file (SRC-T.1).
+
+    Args:
+        scenario: The run's settings.
+        calendar: US Eastern business days and hours.
+
+    Returns:
+        The gateway authorizations source's generator.
+    """
+    arrival_policy = HourlyFiles(
+        scenario, calendar, "gateway_authorizations", "event_ts", GATEWAY_LATE_FILE_SHARE
+    )
+    duplicates = DuplicateResend(
+        scenario,
+        "gateway_authorizations",
+        AUTHORIZATION_ID_COLUMN,
+        GATEWAY_RESEND_SHARE,
+        arrival_policy,
+    )
+    return GatewayAuthorizationsSource(arrival_policy, [duplicates], JsonLinesWriter())
+
+
+SOURCE_BUILDERS: dict[str, SourceBuilder] = {
+    "gateway_authorizations": build_gateway_authorizations_source,
+    "merchants": build_merchants_source,
+}
 """The builder of each source, by source name; one entry per source."""
 
 

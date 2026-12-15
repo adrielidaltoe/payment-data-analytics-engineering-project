@@ -417,7 +417,7 @@ Deliberate defects, so the dbt tests and the matching logic have something to ca
 | **SRC-T.2 Disputes whose `acquirer_reference` matches no settlement line** | Dispute notifications | 0.3% of disputes | The unmatched-disputes list (99.5% link target) |
 | **SRC-T.3 Settlement adjustments** | Settlement files | 0.05% of sales | Settlement models that treat them as corrections, not sales |
 | **SRC-T.4 Late settlement file** | Settlement files | 2% of business days | Freshness check; dispute rates marked preliminary |
-| **SRC-T.5 Payments before their merchant exists** | Gateway, merchants | Every new merchant's first day | The unknown-merchant row in `dim_merchant` |
+| **SRC-T.5 Payments before their merchant exists**: most of a new merchant's first-day authorizations arrive before its onboarding row, not all (in winter, a payment from 23:00 Eastern is in the 05:05 UTC file, after the 05:00 merchants file; a late gateway file can arrive after it too) | Gateway, merchants | Every new merchant's first day | The unknown-merchant row in `dim_merchant` |
 
 ## Reference data
 
