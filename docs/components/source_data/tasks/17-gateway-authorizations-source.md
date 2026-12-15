@@ -1,6 +1,6 @@
 # Task 17: Gateway authorizations source (Source 1)
 
-**Status:** in progress (task spec approved 2026-12-15) · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#49](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/49) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -227,4 +227,13 @@ Found while writing the tests:
 
 ## Result
 
-—
+- **Code:** `GatewayAuthorizationsSource` in `sources/gateway_authorizations.py`; the two gateway shares in `sources/gateway_delivery_shares.py` (decision A1); `build_gateway_authorizations_source` in the factory's `SOURCE_BUILDERS`.
+- **Spec:** the SRC-T.5 row says most first-day payments arrive before the merchant's record, not all (decision D1). **Plan:** one line per gateway source in the code layout.
+- **The hand-made month (40 merchants, March 2026, scale 0.001):** the report reads
+  - rows over the history: 15,627 (SRC-V.1 about 3,650,000 on the spec's window)
+  - rows: 15615 (expected 15615) ok
+  - resent duplicates: 12 (expected 16, range 0 to 31) ok
+  - late files: 3 (expected 4, range 0 to 11) ok
+- **Tests:** 637 pass locally and in CI (lint and unit tests, bundle validate and dbt build), with 100% line coverage; ruff, mypy and sqlfluff are clean. The rule coverage command finds tests for SRC-1.1, SRC-F.1, SRC-F.2, SRC-B.5, SRC-T.1, SRC-T.5, SRC-C.1 and SRC-C.10, and no unknown IDs.
+- **`/code-review`:** five nits, all fixed as recommended (see Decisions made).
+- **Not yet:** the capture and void sources (task 18), refunds (task 21), saving the payments (task 29), SRC-V.1 on the whole window (task 30).
