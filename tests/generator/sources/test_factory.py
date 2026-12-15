@@ -8,12 +8,20 @@ from pyspark.sql.types import StructType
 
 from corvella.generator.arrival_policy import HourlyFiles, NextDayFiles
 from corvella.generator.core.calendar import BusinessCalendar
+from corvella.generator.data_traps import DuplicateResend
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
 from corvella.generator.sources.factory import (
     SOURCE_BUILDERS,
     SourceBuilder,
     SourceGeneratorFactory,
+)
+from corvella.generator.sources.gateway_authorizations import (
+    GatewayAuthorizationsSource,
+)
+from corvella.generator.sources.gateway_delivery_shares import (
+    GATEWAY_LATE_FILE_SHARE,
+    GATEWAY_RESEND_SHARE,
 )
 from corvella.generator.sources.merchants import MerchantsSource
 from corvella.generator.writers import JsonLinesWriter
@@ -148,16 +156,29 @@ class TestSourceGeneratorFactory:
         )
         assert factory.get_source_names() == ["captures", "voids"]
 
-    def test_default_registry_has_merchants(self, calendar: BusinessCalendar) -> None:
-        """SRC-F.1: the registry builds the merchants source with next-day files,
-        no traps and the JSON Lines writer."""
+    def test_default_registry_has_merchants_and_authorizations(
+        self, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-F.1, SRC-B.5, SRC-T.1: the registry builds the merchants source with
+        next-day files and no traps, and the authorizations source with hourly
+        files 0.5% late and 0.1% resent duplicates, both with the JSON Lines
+        writer."""
         factory = SourceGeneratorFactory(SCENARIO, calendar)
 
-        generator = factory.create("merchants")
+        merchants = factory.create("merchants")
+        authorizations = factory.create("gateway_authorizations")
 
-        assert list(SOURCE_BUILDERS) == ["merchants"]
-        assert factory.get_source_names() == ["merchants"]
-        assert isinstance(generator, MerchantsSource)
-        assert isinstance(generator.arrival_policy, NextDayFiles)
-        assert generator.traps == ()
-        assert isinstance(generator.writer, JsonLinesWriter)
+        assert list(SOURCE_BUILDERS) == ["gateway_authorizations", "merchants"]
+        assert factory.get_source_names() == ["gateway_authorizations", "merchants"]
+        assert isinstance(merchants, MerchantsSource)
+        assert isinstance(merchants.arrival_policy, NextDayFiles)
+        assert merchants.traps == ()
+        assert isinstance(merchants.writer, JsonLinesWriter)
+        assert isinstance(authorizations, GatewayAuthorizationsSource)
+        assert isinstance(authorizations.arrival_policy, HourlyFiles)
+        assert authorizations.arrival_policy._late_share == GATEWAY_LATE_FILE_SHARE
+        assert len(authorizations.traps) == 1
+        assert isinstance(authorizations.traps[0], DuplicateResend)
+        assert authorizations.traps[0]._resend_share == GATEWAY_RESEND_SHARE
+        assert authorizations.traps[0]._arrival_policy is authorizations.arrival_policy
+        assert isinstance(authorizations.writer, JsonLinesWriter)
