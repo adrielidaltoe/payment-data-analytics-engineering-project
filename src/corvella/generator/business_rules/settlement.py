@@ -156,12 +156,7 @@ class SettlementBuilder:
         )
 
     def _add_settlement_date(self, payments: DataFrame) -> DataFrame:
-        """Add the settlement date: the batch date plus 1 or 2 business days (SRC-5.2).
-
-        The draw is keyed on `batch_id`, so a batch settles whole: every
-        settled payment of one merchant's day shares the date. A weekend batch
-        counts from the Friday before it, so Friday's, Saturday's and Sunday's
-        batches all settle on Monday or Tuesday.
+        """Add the settlement date, from `draw_settlement_date` (SRC-5.2).
 
         Args:
             payments: The payments, with `path`, `batch_id` and `batch_date`.
@@ -169,11 +164,8 @@ class SettlementBuilder:
         Returns:
             `payments` with `settlement_date`, null when not settled.
         """
-        business_days = self._random_values.choose_weighted(
-            "batch_id", "settlement_days", SETTLEMENT_DAY_SHARES
-        ).cast("int")
-        settlement_date = self._calendar.add_business_days(
-            F.col(BATCH_DATE_COLUMN), business_days
+        settlement_date = draw_settlement_date(
+            self._random_values, self._calendar, "batch_id", F.col(BATCH_DATE_COLUMN)
         )
         return payments.withColumn(
             "settlement_date", F.when(_is_settled(), settlement_date)
@@ -249,6 +241,35 @@ class SettlementBuilder:
                 ).cast(_MONEY_TYPE),
             )
         )
+
+
+def draw_settlement_date(
+    random_values: RandomValueGenerator,
+    calendar: BusinessCalendar,
+    batch_id_column: str,
+    batch_date: Column,
+) -> Column:
+    """Draw a batch's settlement date: its date plus 1 or 2 business days (SRC-5.2).
+
+    The draw is keyed on the batch ID, so a batch settles whole: every sale
+    and refund of one merchant's batch shares the date (task 19, decision E).
+    A weekend batch counts from the Friday before it, so Friday's, Saturday's
+    and Sunday's batches all settle on Monday or Tuesday.
+
+    Args:
+        random_values: The run's random values.
+        calendar: The calendar, for business days.
+        batch_id_column: The name of the column holding the batch ID, such as
+            `batch_id`.
+        batch_date: Column of the batches' Eastern dates.
+
+    Returns:
+        A `date` column expression.
+    """
+    business_days = random_values.choose_weighted(
+        batch_id_column, "settlement_days", SETTLEMENT_DAY_SHARES
+    ).cast("int")
+    return calendar.add_business_days(batch_date, business_days)
 
 
 def _is_settled() -> Column:
