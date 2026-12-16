@@ -284,10 +284,7 @@ class CaptureBuilder:
         )
 
     def _add_batch_date(self, payments: DataFrame) -> DataFrame:
-        """Add the capture's batch date (SRC-G.3).
-
-        A batch closes at 23:00 US Eastern, so a capture at 23:00 or later goes
-        in the next day's batch.
+        """Add the capture's batch date, from `get_batch_date` (SRC-G.3).
 
         Args:
             payments: The payments, with `capture_ts`.
@@ -296,16 +293,9 @@ class CaptureBuilder:
             `payments` with `batch_date`, null when not captured.
         """
         capture_ts = F.col("capture_ts")
-        capture_date = self._calendar.get_eastern_date(capture_ts)
-        is_after_close = (
-            self._calendar.get_eastern_seconds_after_midnight(capture_ts)
-            >= BATCH_CLOSE_SECONDS
-        )
-        batch_date = F.when(is_after_close, F.date_add(capture_date, 1)).otherwise(
-            capture_date
-        )
         return payments.withColumn(
-            BATCH_DATE_COLUMN, F.when(capture_ts.isNotNull(), batch_date)
+            BATCH_DATE_COLUMN,
+            F.when(capture_ts.isNotNull(), get_batch_date(self._calendar, capture_ts)),
         )
 
     def _add_batch_id(self, payments: DataFrame) -> DataFrame:
@@ -320,3 +310,25 @@ class CaptureBuilder:
         batch_date = F.col(BATCH_DATE_COLUMN)
         batch_id = self._id_factory.build_batch_id(batch_date, F.col("merchant_id"))
         return payments.withColumn("batch_id", F.when(batch_date.isNotNull(), batch_id))
+
+
+def get_batch_date(calendar: BusinessCalendar, event_ts: Column) -> Column:
+    """Get the Eastern date of the merchant batch an event joins (SRC-G.3).
+
+    A batch closes at 23:00 US Eastern, so an event at 23:00 or later joins
+    the next day's batch. Captures and refunds both use it (task 19,
+    decision E).
+
+    Args:
+        calendar: The calendar, for Eastern dates and times.
+        event_ts: Column of UTC timestamps, such as `capture_ts` or `refund_ts`.
+
+    Returns:
+        A `date` column expression. A null `event_ts` stops the job: guard it
+        with `F.when` where it can be null.
+    """
+    event_date = calendar.get_eastern_date(event_ts)
+    is_after_close = (
+        calendar.get_eastern_seconds_after_midnight(event_ts) >= BATCH_CLOSE_SECONDS
+    )
+    return F.when(is_after_close, F.date_add(event_date, 1)).otherwise(event_date)

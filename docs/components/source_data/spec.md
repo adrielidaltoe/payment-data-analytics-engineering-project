@@ -245,7 +245,7 @@ One CSV per business day, with one line per settled sale, refund or adjustment.
 - **SRC-5.2 Settlement date:** captures are batched at 23:00 US Eastern; a batch settles on the next business day (80%) or the one after (20%). Monday's file therefore holds Friday's, Saturday's and Sunday's batches.
 - **SRC-5.3 Acquirer reference:** one per sale line, unique; refund and adjustment lines carry the reference of the sale they belong to.
 - **SRC-5.4 Fees on sales:** interchange of 2.00% + $0.10 for credit, 0.80% + $0.15 for debit, 1.50% + $0.15 for prepaid; network fee 0.14%; acquirer fee 0.20%. Each fee is rounded to the cent, half up.
-- **SRC-5.5 Refund lines:** the settled refund amount as a negative `gross_amount`, with zero fees. Voided payments never reach settlement, including those voided after capture.
+- **SRC-5.5 Refund lines:** the settled refund amount as a negative `gross_amount`, with zero fees. A refund joins its merchant's batch of the day it is issued and settles with it (SRC-G.3, SRC-5.2). Voided payments never reach settlement, including those voided after capture.
 - **SRC-5.6 Adjustments:** about 0.05% of sales get an adjustment line in a later file (1 to 10 business days later): `gross_amount` 0 and a fee correction of a few cents, positive or negative.
 
 ## Source 6: Dispute notifications

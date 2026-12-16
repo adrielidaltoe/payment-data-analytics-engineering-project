@@ -8,8 +8,12 @@ from typing import Any
 import pytest
 from pyspark.errors.exceptions.captured import SparkRuntimeException
 from pyspark.sql import DataFrame
+from pyspark.sql.types import TimestampType
 
-from corvella.generator.business_rules.captures import CaptureBuilder
+from corvella.generator.business_rules.captures import (
+    CaptureBuilder,
+    get_batch_date,
+)
 from corvella.generator.business_rules.payment_path_format import (
     CAPTURE_DUE_TS_COLUMN,
     PATH_COLUMN_TYPES,
@@ -245,3 +249,31 @@ class TestCaptureBuilder:
             CaptureBuilder(month_scenario, month_calendar).build_captures(
                 payments
             ).collect()
+
+
+class TestGetBatchDate:
+    """Tests of get_batch_date: the batch an event joins, shared by captures and
+    refunds."""
+
+    @pytest.mark.parametrize(
+        ("event_ts", "batch_date"),
+        [
+            (datetime(2026, 3, 18, 2, 59, 59, tzinfo=UTC), date(2026, 3, 17)),
+            (datetime(2026, 3, 18, 3, 0, 0, tzinfo=UTC), date(2026, 3, 18)),
+        ],
+        ids=["22_59_59", "23_00"],
+    )
+    def test_get_batch_date_closes_at_23_eastern(
+        self,
+        month_calendar: BusinessCalendar,
+        make_table: Callable[..., DataFrame],
+        event_ts: datetime,
+        batch_date: date,
+    ) -> None:
+        """SRC-G.3, SRC-5.5: an event at 22:59:59 Eastern, such as a refund,
+        joins that day's batch; one at 23:00 the next day's."""
+        events = make_table({"event_ts": TimestampType()}, [{"event_ts": event_ts}])
+        row = events.select(
+            get_batch_date(month_calendar, events["event_ts"]).alias("batch_date")
+        ).collect()[0]
+        assert row["batch_date"] == batch_date
