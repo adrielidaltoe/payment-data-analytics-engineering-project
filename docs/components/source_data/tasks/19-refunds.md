@@ -1,6 +1,6 @@
 # Task 19: Refunds
 
-**Status:** in progress (task spec approved 2026-12-16) · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#51](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/51) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -234,4 +234,14 @@ The existing payment path tests must pass unchanged: the move doesn't change wha
 
 ## Result
 
-—
+- **Code:** `RefundBuilder` in `business_rules/refunds.py`, with `REFUND_COLUMN_TYPES` and `build_refund_id` (decisions A1 to D1). A refund settles with its merchant's batch of the day it's issued (decision E1), through `get_batch_date` (moved out of `CaptureBuilder`) and `draw_settlement_date` (moved out of `SettlementBuilder`).
+- **Payments unchanged:** the existing capture and settlement tests pass with their exact counts, so the move generates the same data.
+- **Spec:** SRC-5.5 says when a refund settles (decision E1). **Plan:** task 19 ticked.
+- **The hand-made month (40 merchants, March 2026, scale 0.001):**
+  - refunds per day: 13.2 over 31 days (the spec's 14.0 a day at this scale, alert refunds included)
+  - refunded payments: 403 (expected 426, range 345 to 507) ok
+  - partial refunds: 123 (expected 128, range 83 to 173) ok
+  - second refunds: 7 (expected 13, range 0 to 27) ok
+- **Tests:** 676 pass in CI (lint and unit tests, bundle validate and dbt build), with 100% line coverage; ruff and mypy are clean. The rule coverage command finds tests for SRC-4.1 to SRC-4.4, SRC-G.1, SRC-G.3, SRC-G.4, SRC-5.2, SRC-5.5 and SRC-C.12, and no unknown IDs.
+- **`/code-review`:** no correctness bug; four nits, all fixed (see Code review).
+- **Not yet:** alert refunds (task 20), the refunds source (task 21), the refund lines of the settlement files (task 22), SRC-4.2 to SRC-4.4 on the whole history (task 30).
