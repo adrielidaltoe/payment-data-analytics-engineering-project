@@ -9,7 +9,12 @@ source's task adds one builder; the gateway sources share `build_gateway_source`
 from collections.abc import Callable, Mapping
 from functools import partial
 
-from corvella.generator.arrival_policy import HourlyFiles, NetworkBatchFiles, NextDayFiles
+from corvella.generator.arrival_policy import (
+    BusinessDayFiles,
+    HourlyFiles,
+    NetworkBatchFiles,
+    NextDayFiles,
+)
 from corvella.generator.business_rules.alerts import ALERT_BATCH_HOURS
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.data_traps import DuplicateResend
@@ -32,7 +37,13 @@ from corvella.generator.sources.merchants import (
     MERCHANTS_ARRIVAL_HOUR,
     MerchantsSource,
 )
-from corvella.generator.writers import JsonLinesWriter
+from corvella.generator.sources.settlement_files import (
+    SETTLEMENT_ARRIVAL_HOUR,
+    SETTLEMENT_LATE_FILE_SHARE,
+    SETTLEMENT_TIME_COLUMN,
+    SettlementFilesSource,
+)
+from corvella.generator.writers import CsvWriter, JsonLinesWriter
 
 SourceBuilder = Callable[[GenerationScenario, BusinessCalendar], SourceGenerator]
 """Builds one source's generator, with its policy, traps and writer."""
@@ -83,6 +94,34 @@ def build_early_alerts_source(
     return EarlyAlertsSource(arrival_policy, [], JsonLinesWriter())
 
 
+def build_settlement_source(
+    scenario: GenerationScenario, calendar: BusinessCalendar
+) -> SettlementFilesSource:
+    """Build the settlement source: business-day files at 10:00 UTC, 2% late, CSV.
+
+    The acquirer sends one file per business day, at 10:00 UTC on the
+    settlement date (SRC-F.1); 2% of them arrive one business day late
+    (SRC-B.5, SRC-T.4). The adjustments are lines the source builds, not a
+    trap run after the arrival policy (task 22, decision A1).
+
+    Args:
+        scenario: The run's settings.
+        calendar: US Eastern business days and hours.
+
+    Returns:
+        The settlement source's generator.
+    """
+    arrival_policy = BusinessDayFiles(
+        scenario,
+        calendar,
+        "settlement_files",
+        SETTLEMENT_TIME_COLUMN,
+        SETTLEMENT_LATE_FILE_SHARE,
+        SETTLEMENT_ARRIVAL_HOUR,
+    )
+    return SettlementFilesSource(scenario, calendar, arrival_policy, [], CsvWriter())
+
+
 def build_gateway_source(
     source_class: type[GatewaySource],
     scenario: GenerationScenario,
@@ -127,6 +166,7 @@ SOURCE_BUILDERS: dict[str, SourceBuilder] = {
     "gateway_refunds": partial(build_gateway_source, GatewayRefundsSource),
     "gateway_voids": partial(build_gateway_source, GatewayVoidsSource),
     "merchants": build_merchants_source,
+    "settlement_files": build_settlement_source,
 }
 """The builder of each source, by source name; one entry per source."""
 

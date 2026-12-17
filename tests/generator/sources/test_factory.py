@@ -6,7 +6,12 @@ import pytest
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import StructType
 
-from corvella.generator.arrival_policy import HourlyFiles, NetworkBatchFiles, NextDayFiles
+from corvella.generator.arrival_policy import (
+    BusinessDayFiles,
+    HourlyFiles,
+    NetworkBatchFiles,
+    NextDayFiles,
+)
 from corvella.generator.business_rules.alerts import ALERT_BATCH_HOURS
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.data_traps import DuplicateResend
@@ -30,7 +35,8 @@ from corvella.generator.sources.gateway_refunds import GatewayRefundsSource
 from corvella.generator.sources.gateway_source import GatewaySource
 from corvella.generator.sources.gateway_voids import GatewayVoidsSource
 from corvella.generator.sources.merchants import MerchantsSource
-from corvella.generator.writers import JsonLinesWriter
+from corvella.generator.sources.settlement_files import SettlementFilesSource
+from corvella.generator.writers import CsvWriter, JsonLinesWriter
 
 SCENARIO = GenerationScenario(
     start_date=date(2024, 11, 1),
@@ -174,10 +180,15 @@ class TestSourceGeneratorFactory:
         self, calendar: BusinessCalendar
     ) -> None:
         """SRC-F.1: the registry builds the merchants source with next-day files and
-        no traps, the early alerts source and the four gateway sources, each with
-        the JSON Lines writer."""
+        no traps, the early alerts source, the four gateway sources and the
+        settlement source."""
         factory = SourceGeneratorFactory(SCENARIO, calendar)
-        source_names = ["early_alerts", *GATEWAY_SOURCE_CLASSES, "merchants"]
+        source_names = [
+            "early_alerts",
+            *GATEWAY_SOURCE_CLASSES,
+            "merchants",
+            "settlement_files",
+        ]
 
         merchants = factory.create("merchants")
 
@@ -227,3 +238,20 @@ class TestSourceGeneratorFactory:
         assert generator.arrival_policy._is_business_days_only is False
         assert generator.traps == ()
         assert isinstance(generator.writer, JsonLinesWriter)
+
+    def test_create_settlement_has_business_day_files(
+        self, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-F.1, SRC-T.4: the settlement files arrive at 10:00 UTC on each
+        business day, read from settlement_date, 2% of them late, with no trap and
+        the CSV writer."""
+        generator = SourceGeneratorFactory(SCENARIO, calendar).create("settlement_files")
+
+        assert isinstance(generator, SettlementFilesSource)
+        assert isinstance(generator.arrival_policy, BusinessDayFiles)
+        assert generator.arrival_policy._source_name == "settlement_files"
+        assert generator.arrival_policy._time_column == "settlement_date"
+        assert generator.arrival_policy._arrival_hour == 10
+        assert generator.arrival_policy._late_share == 0.02
+        assert generator.traps == ()
+        assert isinstance(generator.writer, CsvWriter)
