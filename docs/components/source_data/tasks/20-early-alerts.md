@@ -1,6 +1,6 @@
 # Task 20: Early alerts
 
-**Status:** in progress (task spec approved 2026-12-16) · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#52](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/52) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -258,4 +258,14 @@ The hand-made month has too few alerts for the shares, so `test_build_alerts_sha
 
 ## Result
 
-—
+- **Code:** `AlertBuilder`, `ALERT_COLUMN_TYPES`, `ALERT_BATCH_HOURS`, `build_alert_refunds` and `summarize_alerts` in `business_rules/alerts.py` (decisions A1 to G1). Alert refunds settle through `add_refund_settlement`, now shared with `RefundBuilder`; `is_settled_payment()` in `payment_path_format.py` replaces three copies of the settled check.
+- **Refunds unchanged:** `summarize_refunds` counts its shares on ordinary refunds only; its checks still cover every refund, and its report on the hand-made month is unchanged.
+- **Spec:** unchanged. **Plan:** task 20 ticked.
+- **The hand-made month (40 merchants, March 2026, scale 0.001):**
+  - alerts per day: 0.5 over 31 days (the spec's 0.4 a day at this scale)
+  - alerts: 15 (expected 12, range 0 to 27) ok
+  - refunded alerts: 8 (expected 9, range 1 to 17) ok
+  - chargebacks after expired alerts: 6 (expected 6, range 1 to 10) ok
+- **Tests:** 694 pass in CI (lint and unit tests, bundle validate and dbt build), with 100% line coverage; ruff and mypy are clean. The rule coverage command finds tests for SRC-7.2 to SRC-7.4, SRC-4.2, SRC-4.4, SRC-4.5, SRC-C.12 and SRC-5.5, and no unknown IDs.
+- **`/code-review`:** no correctness bug; five nits, four fixed and one kept with its reason recorded and a test (see Code review).
+- **Not yet:** the early alerts and refunds sources (task 21), the chargebacks after expired alerts (task 23), saving the alerts and joining the alert refunds into the refunds table (task 29), SRC-7.2 on the whole history (task 30).
