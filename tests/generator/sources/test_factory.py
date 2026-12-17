@@ -6,11 +6,13 @@ import pytest
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import StructType
 
-from corvella.generator.arrival_policy import HourlyFiles, NextDayFiles
+from corvella.generator.arrival_policy import HourlyFiles, NetworkBatchFiles, NextDayFiles
+from corvella.generator.business_rules.alerts import ALERT_BATCH_HOURS
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.data_traps import DuplicateResend
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
+from corvella.generator.sources.early_alerts import EarlyAlertsSource
 from corvella.generator.sources.factory import (
     SOURCE_BUILDERS,
     SourceBuilder,
@@ -24,6 +26,7 @@ from corvella.generator.sources.gateway_delivery_shares import (
     GATEWAY_LATE_FILE_SHARE,
     GATEWAY_RESEND_SHARE,
 )
+from corvella.generator.sources.gateway_refunds import GatewayRefundsSource
 from corvella.generator.sources.gateway_source import GatewaySource
 from corvella.generator.sources.gateway_voids import GatewayVoidsSource
 from corvella.generator.sources.merchants import MerchantsSource
@@ -41,6 +44,7 @@ SCENARIO = GenerationScenario(
 GATEWAY_SOURCE_CLASSES: dict[str, type[GatewaySource]] = {
     "gateway_authorizations": GatewayAuthorizationsSource,
     "gateway_captures": GatewayCapturesSource,
+    "gateway_refunds": GatewayRefundsSource,
     "gateway_voids": GatewayVoidsSource,
 }
 """Each gateway source's class, by source name, in the registry's order."""
@@ -170,13 +174,15 @@ class TestSourceGeneratorFactory:
         self, calendar: BusinessCalendar
     ) -> None:
         """SRC-F.1: the registry builds the merchants source with next-day files and
-        no traps, and the three gateway sources, each with the JSON Lines writer."""
+        no traps, the early alerts source and the four gateway sources, each with
+        the JSON Lines writer."""
         factory = SourceGeneratorFactory(SCENARIO, calendar)
+        source_names = ["early_alerts", *GATEWAY_SOURCE_CLASSES, "merchants"]
 
         merchants = factory.create("merchants")
 
-        assert list(SOURCE_BUILDERS) == [*GATEWAY_SOURCE_CLASSES, "merchants"]
-        assert factory.get_source_names() == [*GATEWAY_SOURCE_CLASSES, "merchants"]
+        assert list(SOURCE_BUILDERS) == source_names
+        assert factory.get_source_names() == source_names
         assert isinstance(merchants, MerchantsSource)
         assert isinstance(merchants.arrival_policy, NextDayFiles)
         assert merchants.traps == ()
@@ -204,4 +210,20 @@ class TestSourceGeneratorFactory:
         assert resend._source_name == source_name
         assert resend._id_column == source_class.ID_COLUMN
         assert resend._arrival_policy is generator.arrival_policy
+        assert isinstance(generator.writer, JsonLinesWriter)
+
+    def test_create_early_alerts_has_network_batches(
+        self, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-F.1: the early alerts arrive in the network's four batches, every
+        day, read from alert_ts, with no trap and the JSON Lines writer."""
+        generator = SourceGeneratorFactory(SCENARIO, calendar).create("early_alerts")
+
+        assert isinstance(generator, EarlyAlertsSource)
+        assert isinstance(generator.arrival_policy, NetworkBatchFiles)
+        assert generator.arrival_policy._source_name == "early_alerts"
+        assert generator.arrival_policy._time_column == "alert_ts"
+        assert generator.arrival_policy._batch_hours == list(ALERT_BATCH_HOURS)
+        assert generator.arrival_policy._is_business_days_only is False
+        assert generator.traps == ()
         assert isinstance(generator.writer, JsonLinesWriter)

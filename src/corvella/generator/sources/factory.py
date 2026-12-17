@@ -9,11 +9,13 @@ source's task adds one builder; the gateway sources share `build_gateway_source`
 from collections.abc import Callable, Mapping
 from functools import partial
 
-from corvella.generator.arrival_policy import HourlyFiles, NextDayFiles
+from corvella.generator.arrival_policy import HourlyFiles, NetworkBatchFiles, NextDayFiles
+from corvella.generator.business_rules.alerts import ALERT_BATCH_HOURS
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.data_traps import DuplicateResend
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
+from corvella.generator.sources.early_alerts import ALERT_TIME_COLUMN, EarlyAlertsSource
 from corvella.generator.sources.gateway_authorizations import (
     GatewayAuthorizationsSource,
 )
@@ -22,6 +24,7 @@ from corvella.generator.sources.gateway_delivery_shares import (
     GATEWAY_LATE_FILE_SHARE,
     GATEWAY_RESEND_SHARE,
 )
+from corvella.generator.sources.gateway_refunds import GatewayRefundsSource
 from corvella.generator.sources.gateway_source import EVENT_TIME_COLUMN, GatewaySource
 from corvella.generator.sources.gateway_voids import GatewayVoidsSource
 from corvella.generator.sources.merchants import (
@@ -51,6 +54,33 @@ def build_merchants_source(
         scenario, calendar, "merchants", EXTRACT_DATE_COLUMN, MERCHANTS_ARRIVAL_HOUR
     )
     return MerchantsSource(arrival_policy, [], JsonLinesWriter())
+
+
+def build_early_alerts_source(
+    scenario: GenerationScenario, calendar: BusinessCalendar
+) -> EarlyAlertsSource:
+    """Build the early alerts source: network batches every day, no traps, JSON Lines.
+
+    The networks send alerts at 02:00, 08:00, 14:00 and 20:00 UTC, every day
+    (SRC-F.1), the hours the alerts business rule draws its times from. Batches
+    are never late, and the spec gives the source no trap.
+
+    Args:
+        scenario: The run's settings.
+        calendar: US Eastern business days and hours.
+
+    Returns:
+        The early alerts source's generator.
+    """
+    arrival_policy = NetworkBatchFiles(
+        scenario,
+        calendar,
+        "early_alerts",
+        ALERT_TIME_COLUMN,
+        ALERT_BATCH_HOURS,
+        is_business_days_only=False,
+    )
+    return EarlyAlertsSource(arrival_policy, [], JsonLinesWriter())
 
 
 def build_gateway_source(
@@ -91,8 +121,10 @@ def build_gateway_source(
 
 
 SOURCE_BUILDERS: dict[str, SourceBuilder] = {
+    "early_alerts": build_early_alerts_source,
     "gateway_authorizations": partial(build_gateway_source, GatewayAuthorizationsSource),
     "gateway_captures": partial(build_gateway_source, GatewayCapturesSource),
+    "gateway_refunds": partial(build_gateway_source, GatewayRefundsSource),
     "gateway_voids": partial(build_gateway_source, GatewayVoidsSource),
     "merchants": build_merchants_source,
 }

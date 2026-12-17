@@ -4,7 +4,8 @@ Besides the Spark session, it holds one hand-made sale month, built once per
 run: 40 merchants (10 per segment) selling every day of March 2026, at 0.1%
 scale, about 15,600 payments, 14,400 of them approved. The payment tests read
 its payments; the payment path and source tests read the same payments after
-`build_payment_paths`.
+`build_payment_paths`, and the refund, alert and source tests the refunds and
+alerts built from them.
 """
 
 from collections.abc import Callable, Iterator, Mapping
@@ -16,12 +17,14 @@ import pytest
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import DataType, StructField, StructType
 
+from corvella.generator.business_rules.alerts import AlertBuilder
 from corvella.generator.business_rules.payment_lifecycle import build_payment_paths
 from corvella.generator.business_rules.payment_volume import (
     MERCHANT_DAY_COLUMN_TYPES,
     PaymentVolume,
 )
 from corvella.generator.business_rules.payments import PaymentBuilder
+from corvella.generator.business_rules.refunds import RefundBuilder
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.scenario import GenerationScenario, SaleMonth
 
@@ -132,6 +135,54 @@ def month_payment_path_rows(month_payment_paths: DataFrame) -> list[Any]:
 
 
 @pytest.fixture(scope="session")
+def month_refunds(
+    month_calendar: BusinessCalendar, month_payment_paths: DataFrame
+) -> Iterator[DataFrame]:
+    """Return the hand-made month's ordinary refunds, cached."""
+    refunds = (
+        RefundBuilder(MONTH_SCENARIO, month_calendar)
+        .build_refunds(month_payment_paths)
+        .cache()
+    )
+    yield refunds
+    refunds.unpersist()
+
+
+@pytest.fixture(scope="session")
+def month_alerts(
+    month_calendar: BusinessCalendar,
+    month_payment_paths: DataFrame,
+    month_refunds: DataFrame,
+) -> Iterator[DataFrame]:
+    """Return the hand-made month's alerts, cached."""
+    alerts = (
+        AlertBuilder(MONTH_SCENARIO, month_calendar)
+        .build_alerts(month_payment_paths, month_refunds)
+        .cache()
+    )
+    yield alerts
+    alerts.unpersist()
+
+
+@pytest.fixture(scope="session")
+def month_all_refunds(
+    month_calendar: BusinessCalendar,
+    month_refunds: DataFrame,
+    month_alerts: DataFrame,
+) -> Iterator[DataFrame]:
+    """Return the hand-made month's ordinary and alert refunds together, cached.
+
+    Task 29 saves the refunds table as this union (decision A1 of task 21).
+    """
+    alert_refunds = AlertBuilder(MONTH_SCENARIO, month_calendar).build_alert_refunds(
+        month_alerts
+    )
+    all_refunds = month_refunds.unionByName(alert_refunds).cache()
+    yield all_refunds
+    all_refunds.unpersist()
+
+
+@pytest.fixture(scope="session")
 def make_table(spark: SparkSession) -> TableMaker:
     """Return a function that builds a table from column types and dict rows.
 
@@ -160,11 +211,14 @@ def spark() -> Iterator[SparkSession]:
     """Start one local SparkSession for the whole test run.
 
     The session runs in UTC, like the generated data, and uses few shuffle
-    partitions because test DataFrames have only a handful of rows.
+    partitions because test DataFrames have only a handful of rows. Its driver
+    has a 2 GB heap: with Spark's default 1 GB, the whole run ran out of memory
+    (decision E of task 21).
     """
     session = (
         SparkSession.builder.master("local[2]")
         .appName("corvella-generator-tests")
+        .config("spark.driver.memory", "2g")
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.shuffle.partitions", "2")
         .config("spark.ui.enabled", "false")

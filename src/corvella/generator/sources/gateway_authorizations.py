@@ -42,7 +42,7 @@ class GatewayAuthorizationsSource(GatewaySource):
     ID_COLUMN = "authorization_id"
 
     @property
-    def payment_columns(self) -> Mapping[str, str]:
+    def input_columns(self) -> Mapping[str, str]:
         """The SRC-1.1 columns, each read from the payments column of the same name."""
         return {column_name: column_name for column_name in AUTHORIZATION_COLUMN_NAMES}
 
