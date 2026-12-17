@@ -34,7 +34,7 @@ class GatewayCapturesSource(GatewaySource):
     ID_COLUMN = "capture_id"
 
     @property
-    def payment_columns(self) -> Mapping[str, str]:
+    def input_columns(self) -> Mapping[str, str]:
         """The SRC-2.1 columns; `event_ts` is read from `capture_ts`."""
         return CAPTURE_PAYMENT_COLUMNS
 

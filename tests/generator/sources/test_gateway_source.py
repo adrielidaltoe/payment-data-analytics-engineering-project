@@ -31,16 +31,16 @@ class TestEventsSource(GatewaySource):
     ID_COLUMN = "capture_id"
 
     def __init__(
-        self, payment_columns: Mapping[str, str], arrival_policy: HourlyFiles
+        self, input_columns: Mapping[str, str], arrival_policy: HourlyFiles
     ) -> None:
         """Create the source with the mapping, no trap and the JSON writer."""
-        self._payment_columns = payment_columns
+        self._input_columns = input_columns
         super().__init__(arrival_policy, [], JsonLinesWriter())
 
     @property
-    def payment_columns(self) -> Mapping[str, str]:
+    def input_columns(self) -> Mapping[str, str]:
         """The mapping given."""
-        return self._payment_columns
+        return self._input_columns
 
     @property
     def spec_run_volume_rows(self) -> int:

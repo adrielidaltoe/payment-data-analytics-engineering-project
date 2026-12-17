@@ -1,6 +1,6 @@
 import math
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -26,7 +26,6 @@ from corvella.generator.business_rules.payment_path_format import (
 )
 from corvella.generator.business_rules.refunds import (
     REFUND_COLUMN_TYPES,
-    RefundBuilder,
 )
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.scenario import GenerationScenario
@@ -67,39 +66,6 @@ SETTLED_PAYMENT = {
 
 EXPIRED_ALERT = {"payment_id": "pay_A", "outcome": "expired"}
 """An expired alert without a chargeback, as the alerts report reads it."""
-
-
-@pytest.fixture(scope="module")
-def month_refunds(
-    month_scenario: GenerationScenario,
-    month_calendar: BusinessCalendar,
-    month_payment_paths: DataFrame,
-) -> Iterator[DataFrame]:
-    """Return the hand-made month's ordinary refunds, cached."""
-    refunds = (
-        RefundBuilder(month_scenario, month_calendar)
-        .build_refunds(month_payment_paths)
-        .cache()
-    )
-    yield refunds
-    refunds.unpersist()
-
-
-@pytest.fixture(scope="module")
-def month_alerts(
-    month_scenario: GenerationScenario,
-    month_calendar: BusinessCalendar,
-    month_payment_paths: DataFrame,
-    month_refunds: DataFrame,
-) -> Iterator[DataFrame]:
-    """Return the hand-made month's alerts, cached."""
-    alerts = (
-        AlertBuilder(month_scenario, month_calendar)
-        .build_alerts(month_payment_paths, month_refunds)
-        .cache()
-    )
-    yield alerts
-    alerts.unpersist()
 
 
 @pytest.fixture(scope="module")

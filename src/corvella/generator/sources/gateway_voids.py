@@ -34,7 +34,7 @@ class GatewayVoidsSource(GatewaySource):
     ID_COLUMN = "void_id"
 
     @property
-    def payment_columns(self) -> Mapping[str, str]:
+    def input_columns(self) -> Mapping[str, str]:
         """The SRC-3.1 columns; `event_ts` and `reason` are renamed."""
         return VOID_PAYMENT_COLUMNS
 

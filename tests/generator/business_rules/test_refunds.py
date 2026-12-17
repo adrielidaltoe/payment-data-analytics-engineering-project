@@ -1,5 +1,5 @@
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -45,22 +45,6 @@ SUMMARY_REFUND_COLUMN_TYPES = {
     for column_name in ("payment_id", "refund_amount", "reason")
 }
 """The refunds columns the refunds report reads."""
-
-
-@pytest.fixture(scope="module")
-def month_refunds(
-    month_scenario: GenerationScenario,
-    month_calendar: BusinessCalendar,
-    month_payment_paths: DataFrame,
-) -> Iterator[DataFrame]:
-    """Return the hand-made month's refunds, cached."""
-    refunds = (
-        RefundBuilder(month_scenario, month_calendar)
-        .build_refunds(month_payment_paths)
-        .cache()
-    )
-    yield refunds
-    refunds.unpersist()
 
 
 @pytest.fixture(scope="module")
