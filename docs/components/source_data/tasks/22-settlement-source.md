@@ -1,6 +1,6 @@
 # Task 22: Settlement source (Source 5)
 
-**Status:** in progress · [Plan](../plan.md)
+**Status:** done · **PR:** [#54](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/54) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -223,3 +223,22 @@ Approved on 2026-12-17, all with the recommended option:
 ### Code review
 
 `/code-review` on the branch's changes found no important findings, so nothing was changed.
+
+## Result
+
+- **Code:** `SettlementFilesSource` in `sources/settlement_files.py`.
+  - Sale lines come from the settled payments, refund lines from the refunds with their sale's `acquirer_reference`.
+  - Adjustment lines are drawn in the source before line numbering and arrival (decision A1), correcting only the interchange fee by 1 to 5 cents (decision B1).
+  - Each line keeps the acquirer's `file_name` and its `line_number`, sales first, then refunds, then adjustments (decision C1).
+  - Unsettled payments keep the placeholder-date guard (decision D).
+  - The factory builds it with `BusinessDayFiles` (10:00 UTC, 2% late) and `CsvWriter`.
+- **Spec:** unchanged. **Plan:** task 22 ticked.
+- **The hand-made month (40 merchants, March 2026, scale 0.001):**
+  - rows over the history: 14,629 (SRC-V.1 about 3,400,000 on the spec's window)
+  - lines: 14,205 sale, 418 refund, 6 adjustment
+  - rows: 14629 (expected 14629) ok
+  - adjustment lines: 6 (expected 7, range 0 to 18) ok
+  - late files: 0 (expected 1, range 0 to 5) ok; the late files are tested on 1,000 hand-made business days
+- **Tests:** 738 pass in CI (lint and unit tests, bundle validate and dbt build), with 100% line coverage; ruff and mypy are clean. The rule coverage command finds tests for SRC-5.1, SRC-5.3, SRC-5.5, SRC-5.6, SRC-T.3, SRC-T.4, SRC-3.5, SRC-F.1, SRC-F.2, SRC-B.5, SRC-C.11 and SRC-C.1. No Source 5 rule is untested, and there are no unknown IDs.
+- **`/code-review`:** no important findings.
+- **Not yet:** disputes linked through the settlement lines and the unmatched-reference trap (task 23); the refunds table with the alert refunds (task 29); SRC-V.1 on the whole window (task 30).
