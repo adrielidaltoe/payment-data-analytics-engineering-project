@@ -4,7 +4,8 @@
 merchant refunds on its own, and builds one row per refund: when it is issued,
 for how much, why, and the batch it settles with. A payment can have two
 refunds, so they form their own table rather than columns of the payments
-table. Refunds after an early alert (`reason = dispute_alert`) come in task 20.
+table. Refunds after an early alert (`reason = dispute_alert`) are built by
+`alerts.py` in the same format, and settled by the same `add_refund_settlement`.
 """
 
 from decimal import Decimal
@@ -22,7 +23,7 @@ from pyspark.sql.types import (
 from corvella.generator.business_rules.captures import get_batch_date
 from corvella.generator.business_rules.payment_path_format import (
     PAYMENT_PATH_COLUMN_TYPES,
-    PaymentPath,
+    is_settled_payment,
 )
 from corvella.generator.business_rules.settlement import draw_settlement_date
 from corvella.generator.core.calendar import SECONDS_PER_DAY, BusinessCalendar
@@ -81,6 +82,9 @@ REASON_WEIGHTS = {
 }
 """The reasons of an ordinary refund, equally likely (SRC-4.1, decision B)."""
 
+ALERT_REFUND_REASON = "dispute_alert"
+"""The reason of a refund after an early alert (SRC-4.5)."""
+
 FIRST_REFUND_SLOT = 0
 """The slot of a payment's first ordinary refund (decision D)."""
 
@@ -137,7 +141,7 @@ _SUMMARY_PAYMENT_COLUMN_TYPES = {
 
 _SUMMARY_REFUND_COLUMN_TYPES = {
     column_name: REFUND_COLUMN_TYPES[column_name]
-    for column_name in ("payment_id", "refund_amount")
+    for column_name in ("payment_id", "refund_amount", "reason")
 }
 """The refunds columns the refunds report reads, with their types."""
 
@@ -201,7 +205,7 @@ class RefundBuilder:
             first_refunds.unionByName(second_refunds)
             .transform(self._add_refund_id)
             .transform(self._add_reason)
-            .transform(self._add_batch)
+            .transform(self._add_settlement)
             .select(*REFUND_COLUMN_TYPES)
         )
 
@@ -212,12 +216,15 @@ class RefundBuilder:
 
         A payment's refunds must never exceed its captured amount (SRC-4.4),
         and only settled payments are refunded (SRC-4.2): those can only fail
-        through a bug, so they raise. The counts are random and only flagged.
-        It runs two Spark jobs: call it on saved or cached tables.
+        through a bug, so they raise, on every refund. The counts are random
+        and only flagged; the refunded, partial and second ones count ordinary
+        refunds only, so alert refunds joined into the table don't change their
+        shares. It runs two Spark jobs: call it on saved or cached tables.
 
         Args:
-            refunds: A table with `payment_id` and `refund_amount`, such as the
-                one `build_refunds` returned.
+            refunds: A table with `payment_id`, `refund_amount` and `reason`,
+                such as the one `build_refunds` returned, alert refunds
+                included or not.
             payment_paths: The table `build_payment_paths` returned, for the
                 settled payments and the sale days.
 
@@ -238,11 +245,16 @@ class RefundBuilder:
                 "days"
             ),
         ).collect()[0]
+        is_ordinary = F.col("reason") != ALERT_REFUND_REASON
         refund_totals = _count_refunded_payments(
             refunds.groupBy("payment_id")
             .agg(
                 F.count(F.lit(1)).alias("refund_count"),
                 F.sum("refund_amount").alias("refunded_amount"),
+                F.count(F.when(is_ordinary, True)).alias("ordinary_count"),
+                F.sum(F.when(is_ordinary, F.col("refund_amount"))).alias(
+                    "ordinary_amount"
+                ),
             )
             .join(
                 payment_paths.select(
@@ -310,9 +322,6 @@ class RefundBuilder:
         Returns:
             The refunded payments, with `is_partial` and `has_second_refund`.
         """
-        is_settled = (F.col("path") == PaymentPath.CAPTURED) & F.col(
-            "settlement_date"
-        ).isNotNull()
         is_partial = (
             self._random_values.draw_uniform("payment_id", "refund_partial")
             < PARTIAL_REFUND_SHARE
@@ -322,7 +331,7 @@ class RefundBuilder:
             < SECOND_REFUND_SHARE
         )
         return (
-            payment_paths.filter(is_settled)
+            payment_paths.filter(is_settled_payment())
             .filter(
                 self._random_values.draw_uniform("payment_id", "refund") < REFUND_SHARE
             )
@@ -481,38 +490,57 @@ class RefundBuilder:
             ),
         )
 
-    def _add_batch(self, refunds: DataFrame) -> DataFrame:
-        """Add the batch the refund joins and the day it settles (SRC-5.5, decision E).
-
-        The refund joins its merchant's batch of the day it's issued, and
-        settles with it, on the same day as that batch's sales.
+    def _add_settlement(self, refunds: DataFrame) -> DataFrame:
+        """Add the refund's batch and settlement date, from `add_refund_settlement`.
 
         Args:
             refunds: The refunds, with `refund_ts` and `merchant_id`.
 
         Returns:
-            `refunds` with `batch_id` and `settlement_date`.
+            `refunds` with `batch_date`, `batch_id` and `settlement_date`.
         """
-        return (
-            refunds.withColumn(
-                _BATCH_DATE_COLUMN, get_batch_date(self._calendar, F.col("refund_ts"))
-            )
-            .withColumn(
-                "batch_id",
-                self._id_factory.build_batch_id(
-                    F.col(_BATCH_DATE_COLUMN), F.col("merchant_id")
-                ),
-            )
-            .withColumn(
-                "settlement_date",
-                draw_settlement_date(
-                    self._random_values,
-                    self._calendar,
-                    "batch_id",
-                    F.col(_BATCH_DATE_COLUMN),
-                ),
-            )
+        return add_refund_settlement(
+            refunds, self._calendar, self._random_values, self._id_factory
         )
+
+
+def add_refund_settlement(
+    refunds: DataFrame,
+    calendar: BusinessCalendar,
+    random_values: RandomValueGenerator,
+    id_factory: IdFactory,
+) -> DataFrame:
+    """Add the batch a refund joins and the day it settles (SRC-5.5).
+
+    The refund joins its merchant's batch of the day it's issued, and settles
+    with it, on the same day as that batch's sales (task 19, decision E).
+    Ordinary and alert refunds both use it.
+
+    Args:
+        refunds: The refunds, with `refund_ts` and `merchant_id`.
+        calendar: The calendar, for Eastern dates and business days.
+        random_values: The run's random values.
+        id_factory: The factory that builds batch IDs.
+
+    Returns:
+        `refunds` with the hidden `batch_date`, then `batch_id` and
+        `settlement_date`.
+    """
+    return (
+        refunds.withColumn(
+            _BATCH_DATE_COLUMN, get_batch_date(calendar, F.col("refund_ts"))
+        )
+        .withColumn(
+            "batch_id",
+            id_factory.build_batch_id(F.col(_BATCH_DATE_COLUMN), F.col("merchant_id")),
+        )
+        .withColumn(
+            "settlement_date",
+            draw_settlement_date(
+                random_values, calendar, "batch_id", F.col(_BATCH_DATE_COLUMN)
+            ),
+        )
+    )
 
 
 def build_refund_id(
@@ -556,27 +584,30 @@ def _count_refunded_payments(refund_totals: DataFrame) -> Row:
     """Count the refunded payments, and those breaking a rule.
 
     Args:
-        refund_totals: One row per refunded payment, with `refund_count`,
-            `refunded_amount` and its payment's `path`, `captured_amount` and
-            `settlement_date`, null when the payment isn't in the table.
+        refund_totals: One row per refunded payment, with `refund_count` and
+            `refunded_amount` over all its refunds, `ordinary_count` and
+            `ordinary_amount` over its ordinary ones, and its payment's `path`,
+            `captured_amount` and `settlement_date`, null when the payment
+            isn't in the table.
 
     Returns:
         One row with `refunds`, `refunded`, `partial`, `second`,
         `beyond_captured` and `unsettled`.
     """
     is_settled = (
-        (F.coalesce(F.col("path"), F.lit("")) == PaymentPath.CAPTURED)
-        & F.col("settlement_date").isNotNull()
+        F.coalesce(is_settled_payment(), F.lit(False))
         & F.col("captured_amount").isNotNull()
     )
-    is_partial = (F.col("refund_count") > 1) | (
-        F.col("refunded_amount") < F.col("captured_amount")
+    has_ordinary = F.col("ordinary_count") > 0
+    has_second = F.col("ordinary_count") > 1
+    is_partial = has_second | (
+        has_ordinary & (F.col("ordinary_amount") < F.col("captured_amount"))
     )
     return refund_totals.agg(
         F.coalesce(F.sum("refund_count"), F.lit(0)).alias("refunds"),
-        F.count(F.lit(1)).alias("refunded"),
+        F.count(F.when(has_ordinary, True)).alias("refunded"),
         F.count(F.when(is_partial, True)).alias("partial"),
-        F.count(F.when(F.col("refund_count") > 1, True)).alias("second"),
+        F.count(F.when(has_second, True)).alias("second"),
         F.count(F.when(F.col("refunded_amount") > F.col("captured_amount"), True)).alias(
             "beyond_captured"
         ),

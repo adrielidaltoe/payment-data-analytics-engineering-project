@@ -9,6 +9,8 @@ below. They import this module and nothing from each other;
 
 from enum import StrEnum
 
+import pyspark.sql.functions as F
+from pyspark.sql import Column
 from pyspark.sql.types import (
     DataType,
     DateType,
@@ -105,3 +107,16 @@ PAYMENT_PATH_COLUMN_TYPES: dict[str, DataType] = {
 
 BATCH_CLOSE_SECONDS = 23 * 60 * 60
 """When each day's capture batch closes and is sent: 23:00 US Eastern (SRC-G.3)."""
+
+
+def is_settled_payment() -> Column:
+    """Check whether a payment settled: on the `captured` path, with a date.
+
+    For the steps that read the finished payments table, such as refunds and
+    alerts; settlement itself, which adds `settlement_date`, checks the path
+    alone.
+
+    Returns:
+        A `boolean` column expression, null when `path` is null.
+    """
+    return (F.col("path") == PaymentPath.CAPTURED) & F.col("settlement_date").isNotNull()

@@ -42,7 +42,7 @@ SUMMARY_PAYMENT_COLUMN_TYPES = {
 
 SUMMARY_REFUND_COLUMN_TYPES = {
     column_name: REFUND_COLUMN_TYPES[column_name]
-    for column_name in ("payment_id", "refund_amount")
+    for column_name in ("payment_id", "refund_amount", "reason")
 }
 """The refunds columns the refunds report reads."""
 
@@ -250,6 +250,51 @@ class TestRefundBuilder:
             "second refunds: 7 (expected 13, range 0 to 27) ok",
         ]
 
+    def test_summarize_refunds_ignores_alert_refunds_in_shares(
+        self,
+        month_scenario: GenerationScenario,
+        month_calendar: BusinessCalendar,
+        make_table: Callable[..., DataFrame],
+        month_refunds: DataFrame,
+        refund_rows: list[Any],
+        month_payment_path_rows: list[Any],
+        month_payment_paths: DataFrame,
+    ) -> None:
+        """SRC-4.3, SRC-4.4: a dispute_alert refund joined into the table counts in
+        the daily rate, but the refunded, partial and second refunds count the
+        ordinary refunds alone."""
+        refunded_ids = {row["payment_id"] for row in refund_rows}
+        payment = next(
+            row
+            for row in month_payment_path_rows
+            if row["settlement_date"] is not None
+            and row["payment_id"] not in refunded_ids
+        )
+        alert_refund = make_table(
+            REFUND_COLUMN_TYPES,
+            [
+                {
+                    "refund_id": "ref_ALERT00001",
+                    "payment_id": payment["payment_id"],
+                    "merchant_id": payment["merchant_id"],
+                    "refund_ts": datetime(2026, 3, 25, 15, 0, tzinfo=UTC),
+                    "refund_amount": payment["captured_amount"],
+                    "reason": "dispute_alert",
+                    "batch_id": "bat_20260325_00101",
+                    "settlement_date": date(2026, 3, 26),
+                }
+            ],
+        )
+        report = RefundBuilder(month_scenario, month_calendar).summarize_refunds(
+            month_refunds.unionByName(alert_refund), month_payment_paths
+        )
+        assert report.list_lines()[1:] == [
+            "refunded payments: 403 (expected 426, range 345 to 507) ok",
+            "partial refunds: 123 (expected 128, range 83 to 173) ok",
+            "second refunds: 7 (expected 13, range 0 to 27) ok",
+        ]
+        assert report.list_lines()[0].startswith("refunds per day: 13.3 over 31 days")
+
     def test_summarize_refunds_beyond_captured_raises_error(
         self,
         month_scenario: GenerationScenario,
@@ -262,8 +307,16 @@ class TestRefundBuilder:
             make_table,
             [SETTLED_PAYMENT],
             [
-                {"payment_id": "pay_A", "refund_amount": Decimal("40.00")},
-                {"payment_id": "pay_A", "refund_amount": Decimal("25.01")},
+                {
+                    "payment_id": "pay_A",
+                    "refund_amount": Decimal("40.00"),
+                    "reason": "goodwill",
+                },
+                {
+                    "payment_id": "pay_A",
+                    "refund_amount": Decimal("25.01"),
+                    "reason": "goodwill",
+                },
             ],
         )
         with pytest.raises(
@@ -293,7 +346,13 @@ class TestRefundBuilder:
         refunds, payments = make_summary_input(
             make_table,
             [expired_payment],
-            [{"payment_id": "pay_A", "refund_amount": Decimal("10.00")}],
+            [
+                {
+                    "payment_id": "pay_A",
+                    "refund_amount": Decimal("10.00"),
+                    "reason": "goodwill",
+                }
+            ],
         )
         with pytest.raises(
             ValueError,
