@@ -1,6 +1,6 @@
 # Task 21: Gateway refunds and early alerts sources (Sources 4 and 7)
 
-**Status:** in progress (task spec approved 2026-12-17) · **PR:** — · [Plan](../plan.md)
+**Status:** done · **PR:** [#53](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/53) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -273,4 +273,19 @@ Approved on 2026-12-17, all with the recommended option:
 
 ## Result
 
-—
+- **Code:** `GatewayRefundsSource` in `sources/gateway_refunds.py`, reading one refunds table with the ordinary and alert refunds (decision A1); `EarlyAlertsSource` and `build_alert_event_id` in `sources/early_alerts.py`, two events per alert with `ale_` IDs from the alert's sequence number and the event's slot (decision B1), delivered in the network's four daily batches; `GatewaySource` reads its input table from the subclass, with `payment_columns` renamed `input_columns` (decision C1); both sources in the factory.
+- **Found while coding:** late refund files tested on hand-made hourly refunds (decision D); the test Spark session's driver heap set to 2 GB (decision E).
+- **Spec:** unchanged. **Plan:** task 21 ticked.
+- **The hand-made month (40 merchants, March 2026, scale 0.001):**
+  - Refunds:
+    - rows over the history: 419 (SRC-V.1 about 100,000 on the spec's window)
+    - rows: 418 (expected 418) ok
+    - resent duplicates: 1 (expected 0, range 0 to 3) ok
+    - late files: 0 (expected 2, range 0 to 7) ok
+  - Early alerts:
+    - rows over the history: 30 (SRC-V.1 about 6,000 on the spec's window)
+    - events: 15 alert_received, 8 alert_refunded, 7 alert_expired
+    - rows: 30 (expected 30) ok
+- **Tests:** 719 pass in CI (lint and unit tests, bundle validate and dbt build), with 100% line coverage; ruff and mypy are clean. The rule coverage command finds tests for SRC-4.1, SRC-4.5, SRC-7.1, SRC-7.3, SRC-7.4, SRC-F.1, SRC-F.2, SRC-B.5, SRC-T.1, SRC-C.1, SRC-C.10 and SRC-C.12, and no unknown IDs.
+- **`/code-review`:** no important findings.
+- **Not yet:** the refund lines of the settlement files (task 22), the chargebacks after expired alerts (task 23), building the refunds table and saving the alerts (task 29), SRC-V.1 and SRC-7.2 on the whole window (task 30).
