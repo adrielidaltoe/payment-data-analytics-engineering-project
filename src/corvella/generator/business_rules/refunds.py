@@ -360,7 +360,7 @@ class RefundBuilder:
             `refunded_payments` with `first_refund_ts` and `first_refund_amount`.
         """
         refund_ts = self._draw_refund_ts(F.col("settlement_date"), "first_refund")
-        partial_amount = _take_share(
+        partial_amount = take_share(
             F.col("captured_amount"),
             self._random_values.draw_uniform(
                 "payment_id",
@@ -412,7 +412,7 @@ class RefundBuilder:
             _MONEY_TYPE
         )
         refund_amount = F.least(
-            _take_share(
+            take_share(
                 amount_left,
                 self._random_values.draw_uniform(
                     "payment_id",
@@ -566,7 +566,7 @@ def build_refund_id(
     return id_factory.build_coded_id(CodedPrefix.REFUND, refund_sequence_number)
 
 
-def _take_share(amount: Column, share: Column) -> Column:
+def take_share(amount: Column, share: Column) -> Column:
     """Take a share of an amount, rounded half up to the cent, at least a cent.
 
     Args:

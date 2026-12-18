@@ -323,8 +323,12 @@ class MerchantDrift:
             ]
         )
 
-    def build_planned_dispute_rate(self, on_date: Column) -> Column:
+    @staticmethod
+    def build_planned_dispute_rate(on_date: Column) -> Column:
         """Build a drifting merchant's planned dispute rate on a day (decision B).
+
+        It reads only the drift plan's columns, so it needs no planner: the
+        disputes call it on the class.
 
         The rate climbs in a straight line from `DRIFT_START_RATE` at the drift
         start to the peak, and stays there. A merchant past the limit holds it

@@ -7,6 +7,7 @@ approved. `payment_lifecycle.py` adds what happens after: capture, void, expiry,
 settlement.
 """
 
+import math
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -106,6 +107,15 @@ and 0.40% of scores at 0.85 or above (SRC-1.8, decision H)."""
 
 RISK_SCORE_SHAPE_B = 1.94
 """Second shape of the Kumaraswamy risk score."""
+
+RISK_SCORE_MEAN = (
+    RISK_SCORE_SHAPE_B
+    * math.gamma(1 + 1 / RISK_SCORE_SHAPE_A)
+    * math.gamma(RISK_SCORE_SHAPE_B)
+    / math.gamma(1 + 1 / RISK_SCORE_SHAPE_A + RISK_SCORE_SHAPE_B)
+)
+"""The risk score's mean over all attempts, about 0.12: `b · B(1 + 1/a, b)` for
+the Kumaraswamy shapes a and b (SRC-1.8)."""
 
 RISK_ENGINE_THRESHOLD = Decimal("0.8500")
 """The risk engine blocks every attempt scoring this or more (SRC-1.3)."""

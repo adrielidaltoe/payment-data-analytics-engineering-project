@@ -4,12 +4,14 @@ Besides the Spark session, it holds one hand-made sale month, built once per
 run: 40 merchants (10 per segment) selling every day of March 2026, at 0.1%
 scale, about 15,600 payments, 14,400 of them approved. The payment tests read
 its payments; the payment path and source tests read the same payments after
-`build_payment_paths`, and the refund, alert and source tests the refunds and
-alerts built from them.
+`build_payment_paths`, and the refund, alert, dispute and source tests the
+refunds, alerts and disputes built from them. For the disputes, the month's
+merchants have hand-made versions (one tier raise mid-month) and one drift plan.
 """
 
 from collections.abc import Callable, Iterator, Mapping
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,9 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import DataType, StructField, StructType
 
 from corvella.generator.business_rules.alerts import AlertBuilder
+from corvella.generator.business_rules.disputes import DisputeBuilder
+from corvella.generator.business_rules.merchant_changes import CHANGE_COLUMN_TYPES
+from corvella.generator.business_rules.merchant_drift import DRIFT_PLAN_COLUMN_TYPES
 from corvella.generator.business_rules.payment_lifecycle import build_payment_paths
 from corvella.generator.business_rules.payment_volume import (
     MERCHANT_DAY_COLUMN_TYPES,
@@ -26,6 +31,7 @@ from corvella.generator.business_rules.payment_volume import (
 from corvella.generator.business_rules.payments import PaymentBuilder
 from corvella.generator.business_rules.refunds import RefundBuilder
 from corvella.generator.core.calendar import BusinessCalendar
+from corvella.generator.reference.seed_reader import ReasonCode, SeedReader
 from corvella.generator.scenario import GenerationScenario, SaleMonth
 
 MONTH_SCENARIO = GenerationScenario(
@@ -43,6 +49,32 @@ MONTH = SaleMonth(first_day=date(2026, 3, 1), last_day=date(2026, 3, 31))
 MONTH_SEGMENTS = ("ecommerce", "subscriptions", "restaurants", "retail")
 
 MONTH_MERCHANTS_PER_SEGMENT = 10
+
+VERSION_KEY_COLUMN_TYPES = {
+    column_name: CHANGE_COLUMN_TYPES[column_name]
+    for column_name in ("merchant_id", "updated_at", "risk_tier", "change_kind")
+}
+"""The versions columns the disputes read."""
+
+MONTH_RAISED_MERCHANT = "mer_00203"
+"""The month's merchant whose tier is raised from medium to high mid-month."""
+
+MONTH_RAISE_TS = datetime(2026, 3, 16, 13, 0, tzinfo=UTC)
+"""When the month's raised merchant gets its high tier."""
+
+MONTH_DRIFTING_MERCHANT = "mer_00405"
+"""The month's drifting merchant, climbing towards its peak through March."""
+
+MONTH_DRIFT_PLAN = {
+    "merchant_id": MONTH_DRIFTING_MERCHANT,
+    "drift_start_date": date(2026, 2, 20),
+    "peak_date": date(2026, 4, 30),
+    "peak_dispute_rate": Decimal("0.0110"),
+    "watch_line_date": date(2026, 3, 18),
+    "tier_raise_date": date(2026, 5, 29),
+    "recovery_end_date": date(2026, 8, 31),
+}
+"""The month's drift plan; it never reaches the limit."""
 
 TableMaker = Callable[[Mapping[str, DataType], list[dict[str, Any]]], DataFrame]
 """Builds a DataFrame with the given column types from rows given as dicts."""
@@ -180,6 +212,87 @@ def month_all_refunds(
     all_refunds = month_refunds.unionByName(alert_refunds).cache()
     yield all_refunds
     all_refunds.unpersist()
+
+
+def list_month_merchant_ids() -> list[str]:
+    """List the hand-made month's merchants, as `make_month_merchant_days` names them."""
+    return [
+        f"mer_{segment_position * 100 + merchant_position:05d}"
+        for segment_position in range(1, len(MONTH_SEGMENTS) + 1)
+        for merchant_position in range(1, MONTH_MERCHANTS_PER_SEGMENT + 1)
+    ]
+
+
+def get_month_starting_tier(merchant_id: str) -> str:
+    """Return a month merchant's starting tier: low for the first of each segment,
+    high for the second, medium for the others."""
+    merchant_position = int(merchant_id[-2:])
+    return {1: "low", 2: "high"}.get(merchant_position, "medium")
+
+
+@pytest.fixture(scope="session")
+def month_versions(make_table: TableMaker) -> DataFrame:
+    """Return the month merchants' versions: one from 2024, and the raise."""
+    rows: list[dict[str, Any]] = [
+        {
+            "merchant_id": merchant_id,
+            "updated_at": datetime(2024, 7, 1, 4, 0, tzinfo=UTC),
+            "risk_tier": get_month_starting_tier(merchant_id),
+            "change_kind": "initial_extract",
+        }
+        for merchant_id in list_month_merchant_ids()
+    ]
+    rows.append(
+        {
+            "merchant_id": MONTH_RAISED_MERCHANT,
+            "updated_at": MONTH_RAISE_TS,
+            "risk_tier": "high",
+            "change_kind": "drift_tier_raise",
+        }
+    )
+    return make_table(VERSION_KEY_COLUMN_TYPES, rows)
+
+
+@pytest.fixture(scope="session")
+def month_drift_plans(make_table: TableMaker) -> DataFrame:
+    """Return the month's one drift plan."""
+    return make_table(DRIFT_PLAN_COLUMN_TYPES, [MONTH_DRIFT_PLAN])
+
+
+@pytest.fixture(scope="session")
+def reason_codes(repository_root: Path) -> tuple[ReasonCode, ...]:
+    """Return the real reason codes seed."""
+    return SeedReader(repository_root / "dbt" / "seeds").get_reason_codes()
+
+
+@pytest.fixture(scope="session")
+def month_dispute_builder(
+    month_calendar: BusinessCalendar, reason_codes: tuple[ReasonCode, ...]
+) -> DisputeBuilder:
+    """Return the builder of the month's disputes, which keeps its totals for the
+    report: no other test builds disputes with it."""
+    return DisputeBuilder(MONTH_SCENARIO, month_calendar, reason_codes)
+
+
+@pytest.fixture(scope="session")
+def month_disputes(
+    month_dispute_builder: DisputeBuilder,
+    month_payment_paths: DataFrame,
+    month_all_refunds: DataFrame,
+    month_alerts: DataFrame,
+    month_versions: DataFrame,
+    month_drift_plans: DataFrame,
+) -> Iterator[DataFrame]:
+    """Return the hand-made month's disputes, cached."""
+    disputes = month_dispute_builder.build_disputes(
+        month_payment_paths,
+        month_all_refunds,
+        month_alerts,
+        month_versions,
+        month_drift_plans,
+    ).cache()
+    yield disputes
+    disputes.unpersist()
 
 
 @pytest.fixture(scope="session")
