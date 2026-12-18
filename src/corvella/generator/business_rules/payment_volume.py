@@ -22,7 +22,7 @@ from pyspark.sql.types import (
 
 from corvella.generator.business_rules.merchant_changes import (
     CHANGE_COLUMN_TYPES,
-    ChangeKind,
+    build_change_order,
 )
 from corvella.generator.business_rules.merchants import MERCHANT_COLUMN_TYPES
 from corvella.generator.core.calendar import BusinessCalendar
@@ -224,7 +224,7 @@ class PaymentVolume:
             versions.select(
                 "merchant_id",
                 "updated_at",
-                _build_change_order().alias(_CHANGE_ORDER_COLUMN),
+                build_change_order().alias(_CHANGE_ORDER_COLUMN),
                 *[
                     _fail_if_null_attribute(column_name).alias(column_name)
                     for column_name in ("status", "segment", "mcc")
@@ -411,31 +411,6 @@ class PaymentVolume:
                 F.col("segment") == segment_name, segment_factor
             ).otherwise(weekly_factor)
         return weekly_factor
-
-
-def _build_change_order() -> Column:
-    """Build a version's position in `ChangeKind`, to order versions at the same time.
-
-    Returns:
-        An `int` column expression, from the `change_kind` column: 1 for the
-        first kind. An unknown or null kind stops the job, naming the merchant:
-        its versions could otherwise sort differently between runs.
-    """
-    change_kind = F.col("change_kind")
-    position = F.array_position(
-        F.array(*[F.lit(kind.value) for kind in ChangeKind]), change_kind
-    )
-    unknown_kind_message = F.concat(
-        F.lit("unknown change_kind "),
-        F.coalesce(change_kind, F.lit("null")),
-        F.lit(" in a version of merchant "),
-        F.coalesce(F.col("merchant_id"), F.lit("null")),
-    )
-    return (
-        F.when(position.isNull() | (position == 0), F.raise_error(unknown_kind_message))
-        .otherwise(position)
-        .cast("int")
-    )
 
 
 def _fail_if_null_attribute(column_name: str) -> Column:

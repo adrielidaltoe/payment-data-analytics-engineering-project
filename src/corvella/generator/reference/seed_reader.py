@@ -1,9 +1,9 @@
 """Reads the dbt seeds, so the generator uses the same reference data as dbt (SRC-R.1).
 
 It reads `policy_thresholds` (Corvella Pay's policy values and the card
-networks' limits, each valid over a period of dates) and `merchant_categories`
-(the MCCs merchants are given, by segment). `reason_codes` is added by the task
-that uses it.
+networks' limits, each valid over a period of dates), `merchant_categories`
+(the MCCs merchants are given, by segment) and `reason_codes` (each network's
+dispute reason codes, by reason category).
 """
 
 import csv
@@ -18,6 +18,27 @@ THRESHOLDS_FILE_NAME = "policy_thresholds.csv"
 THRESHOLD_COLUMNS = ("threshold_name", "value", "valid_from", "valid_to")
 CATEGORIES_FILE_NAME = "merchant_categories.csv"
 CATEGORY_COLUMNS = ("mcc", "description", "segment")
+REASON_CODES_FILE_NAME = "reason_codes.csv"
+REASON_CODE_COLUMNS = (
+    "network",
+    "reason_code",
+    "reason_category",
+    "description",
+    "valid_from",
+    "valid_to",
+)
+
+REASON_CATEGORIES = (
+    "fraud",
+    "merchandise_not_received",
+    "not_as_described",
+    "subscription_cancelled",
+    "processing_error",
+)
+"""The five reason categories of the `reason_codes` seed (SRC-R.1)."""
+
+_REQUIRED_REASON_CODE_COLUMNS = ("network", "reason_code", "reason_category")
+"""The `reason_codes` columns that must not be empty; `valid_to` may be."""
 
 _MCC_PATTERN = re.compile(r"[0-9]{4}")
 """A merchant category code: exactly four digits, kept as text."""
@@ -37,6 +58,25 @@ class MerchantCategory:
     mcc: str
     description: str
     segment: str
+
+
+@dataclass(frozen=True)
+class ReasonCode:
+    """One row of the `reason_codes` seed.
+
+    Attributes:
+        network: The card network, such as `visa`.
+        reason_code: The network's code, such as `13.2`, kept as text.
+        reason_category: One of `REASON_CATEGORIES`.
+        valid_from: First day the code applies.
+        valid_to: Day the code stopped applying, or None while it still applies.
+    """
+
+    network: str
+    reason_code: str
+    reason_category: str
+    valid_from: date
+    valid_to: date | None
 
 
 @dataclass(frozen=True)
@@ -87,7 +127,9 @@ class SeedReader:
         Raises:
             KeyError: If a seed file lacks any of its expected columns.
             ValueError: If a threshold's value is not a number, a date is not
-                `YYYY-MM-DD`, an MCC is not four digits or appears twice.
+                `YYYY-MM-DD`, an MCC is not four digits or appears twice, or a
+                reason code has an empty cell, an unknown category or a
+                `valid_to` not after its `valid_from`.
         """
         self._threshold_rows_by_name = _group_rows_by_name(
             _read_threshold_rows(seeds_folder / THRESHOLDS_FILE_NAME)
@@ -95,10 +137,15 @@ class SeedReader:
         self._merchant_categories = _read_merchant_categories(
             seeds_folder / CATEGORIES_FILE_NAME
         )
+        self._reason_codes = _read_reason_codes(seeds_folder / REASON_CODES_FILE_NAME)
 
     def get_merchant_categories(self) -> tuple[MerchantCategory, ...]:
         """Return the rows of the `merchant_categories` seed, in file order."""
         return self._merchant_categories
+
+    def get_reason_codes(self) -> tuple[ReasonCode, ...]:
+        """Return the rows of the `reason_codes` seed, in file order."""
+        return self._reason_codes
 
     def get_threshold_value(self, name: str, on_date: date) -> Decimal:
         """Return the value of a threshold that applies on a date.
@@ -229,6 +276,71 @@ def _read_merchant_categories(categories_path: Path) -> tuple[MerchantCategory, 
                 )
             )
     return tuple(categories)
+
+
+def _read_reason_codes(reason_codes_path: Path) -> tuple[ReasonCode, ...]:
+    """Read and check every row of the `reason_codes` seed.
+
+    Args:
+        reason_codes_path: Path of the seed's CSV file.
+
+    Returns:
+        The rows, in file order.
+
+    Raises:
+        KeyError: If the file lacks any of the expected columns.
+        ValueError: If a row lacks a value, a network, code or category is
+            empty, the category is not one of `REASON_CATEGORIES`, a date is
+            not `YYYY-MM-DD`, or `valid_to` is not after `valid_from`.
+    """
+    with reason_codes_path.open(newline="", encoding="utf-8") as reason_codes_file:
+        reader = csv.DictReader(reason_codes_file)
+        _check_seed_columns(reader, REASON_CODE_COLUMNS, reason_codes_path)
+        # Line 1 is the header, so the first row is on line 2.
+        return tuple(
+            _parse_reason_code_row(row, f"{reason_codes_path} line {line_number}")
+            for line_number, row in enumerate(reader, start=2)
+        )
+
+
+def _parse_reason_code_row(row: dict[str, str], location: str) -> ReasonCode:
+    """Turn one CSV row of `reason_codes` into a `ReasonCode`.
+
+    Args:
+        row: The row's text values by column name.
+        location: The file and line of the row, for error messages.
+
+    Returns:
+        The row with its dates as `date`.
+
+    Raises:
+        ValueError: If a value is missing or empty, the category is unknown, a
+            date is not `YYYY-MM-DD`, or `valid_to` is not after `valid_from`.
+    """
+    _check_row_complete(row, REASON_CODE_COLUMNS, location)
+    for column in _REQUIRED_REASON_CODE_COLUMNS:
+        if not row[column]:
+            raise ValueError(f"{location}: {column} is empty")
+    if row["reason_category"] not in REASON_CATEGORIES:
+        raise ValueError(
+            f"{location}: reason_category {row['reason_category']!r} is not one of "
+            f"{list(REASON_CATEGORIES)}"
+        )
+    valid_from = _parse_date(row["valid_from"], "valid_from", location)
+    valid_to = (
+        _parse_date(row["valid_to"], "valid_to", location) if row["valid_to"] else None
+    )
+    if valid_to is not None and valid_to <= valid_from:
+        raise ValueError(
+            f"{location}: valid_to {valid_to} is not after valid_from {valid_from}"
+        )
+    return ReasonCode(
+        network=row["network"],
+        reason_code=row["reason_code"],
+        reason_category=row["reason_category"],
+        valid_from=valid_from,
+        valid_to=valid_to,
+    )
 
 
 def _check_seed_columns(

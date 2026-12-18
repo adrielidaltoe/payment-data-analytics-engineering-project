@@ -9,6 +9,8 @@ import this module and nothing from each other.
 from collections.abc import Mapping
 from enum import StrEnum
 
+import pyspark.sql.functions as F
+from pyspark.sql import Column
 from pyspark.sql.types import DataType, DateType, DoubleType, StringType, TimestampType
 
 
@@ -93,3 +95,31 @@ def format_change_counts(label: str, count_by_kind: Mapping[str, int]) -> str:
         if count_by_kind.get(kind.value, 0) > 0
     )
     return f"{label}: {total_count} ({kind_counts})"
+
+
+def build_change_order() -> Column:
+    """Build a version's position in `ChangeKind`, to order versions at the same time.
+
+    For the steps that read the versions as of a date, such as the merchant
+    days and the disputes' risk tier.
+
+    Returns:
+        An `int` column expression, from the `change_kind` column: 1 for the
+        first kind. An unknown or null kind stops the job, naming the merchant:
+        its versions could otherwise sort differently between runs.
+    """
+    change_kind = F.col("change_kind")
+    position = F.array_position(
+        F.array(*[F.lit(kind.value) for kind in ChangeKind]), change_kind
+    )
+    unknown_kind_message = F.concat(
+        F.lit("unknown change_kind "),
+        F.coalesce(change_kind, F.lit("null")),
+        F.lit(" in a version of merchant "),
+        F.coalesce(F.col("merchant_id"), F.lit("null")),
+    )
+    return (
+        F.when(position.isNull() | (position == 0), F.raise_error(unknown_kind_message))
+        .otherwise(position)
+        .cast("int")
+    )
