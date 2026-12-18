@@ -1,6 +1,6 @@
 # Task 23: Disputed sales
 
-**Status:** in progress · [Plan](../plan.md)
+**Status:** done · **PR:** [#55](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/55) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -328,3 +328,26 @@ Approved on 2026-12-17, all with the recommended option:
 3. **A month's target could be missed with no error.** With no ordinary eligible sale but some target left after the drifting and alert disputes, the scale quietly became 0. **Fixed:** `ValueError` naming the month and the disputes left. Test: `test_add_dispute_probability_no_ordinary_sale_for_remaining_target_raises_error`.
 
 Coverage leaves one line untested: the `none` branch of `_format_mean`, for a month with no fraud dispute or none of the other categories. Left as is: the project has no coverage minimum.
+
+## Result
+
+- **Code:**
+  - `DisputeProbability` in `business_rules/dispute_probability.py`: segment × tier at the time of the sale × merchant factor, times one scale per sale month that meets the trend target over all the settled sales (decisions A1, B1, C1, I1). Drifting merchants take their planned rate, raised by their settled ÷ eligible sales (review finding 2).
+  - `DisputeBuilder` in `business_rules/disputes.py`: the eligible sales (decision H1), the received time (decisions F1, J1), the alert chargebacks, the reason (decisions D1, E1), the amount, the unmatched reference (decision G1) and the `dsp_` ID; and the "disputes report".
+  - `SeedReader.get_reason_codes()`.
+  - Moved for reuse: `build_change_order` (to `merchant_changes.py`), `take_share` (public), `MerchantDrift.build_planned_dispute_rate` (static), `payments.RISK_SCORE_MEAN`.
+- **Spec:** unchanged. **Plan:** task 23 ticked.
+- **The hand-made month (40 merchants, March 2026, scale 0.001):**
+  - disputes: 57 (51 sale, 6 alert); month's scale 0.002921
+  - month's target: 53.7 disputes over the sales of 2026-03-01 to 2026-03-31
+  - categories: 12 fraud, 12 merchandise_not_received, 5 not_as_described, 12 subscription_cancelled, 16 processing_error
+  - mean risk score: fraud 0.24, others 0.05
+  - received within 30 days: 36 (expected 31, range 17 to 45) ok
+  - received within 60 days: 43 (expected 43, range 33 to 54) ok
+  - partial disputes: 5 (expected 6, range 0 to 15) ok
+  - unmatched references: 0 (expected 0, range 0 to 2) ok
+  - sale disputes: 51 (expected 48, range 20 to 75) ok
+  - alert chargebacks: 6 (expected 6) ok; the shares are tested on 20,000 hand-made disputes
+- **Tests:** 788 pass in CI (lint and unit tests, bundle validate and dbt build), with 99% line coverage; the one untested line is the `none` branch of the report's mean risk score. ruff and mypy are clean. The rule coverage command finds tests for SRC-6.4, SRC-6.5, SRC-6.6, SRC-6.7, SRC-1.8, SRC-7.4, SRC-T.2, SRC-B.1, SRC-B.2, SRC-C.12, SRC-C.4 and SRC-R.1, and there are no unknown IDs.
+- **`/code-review`:** three important findings, all fixed (see Code review).
+- **Not yet:** `respond_by` and the first round's outcomes (task 24); later rounds (task 25); the notifications with the unmatched references (task 26); saving the disputes (task 29); M1 by month and M5 on the full run (task 31).
