@@ -1,6 +1,6 @@
 # Task 24: First round outcomes and case timing
 
-**Status:** in progress · [Plan](../plan.md)
+**Status:** done · **PR:** [#56](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/56) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -277,3 +277,29 @@ Approved 2026-12-18, all as recommended:
 `/code-review` on the branch's changes found one important finding. It was fixed, with the user's approval on 2026-12-18:
 
 1. **A very large sale could get a probability above 1.** The amount factor had no upper bound. A $5,000 subscriptions sale is 143 times the segment's $35 mean ticket, so with a high tier and a large merchant factor its probability came to about 3.9. Such a sale is always disputed, but the month's calibration counted it as 3.9 expected disputes, so the month fell short of its M1 target. **Fixed:** an amount counts at most `MAX_AMOUNT_FACTOR` (10) times its segment's mean ticket, so the largest possible probability is about 0.6. The cap touches about 0.05% of sales, and the share under $25 doesn't move. Test: `test_add_dispute_probability_amount_factor_capped`.
+
+## Result
+
+- **Code:**
+  - `DisputeRoundBuilder` in `business_rules/dispute_rounds.py`: the `dispute_rounds` table's first round (decision D1). It adds `respond_by`, the outcome drawn first with its stall step (decision B1), the case opened, one analyst per case (decision E1), the notification with its 5% tail (decision F1), the merchant's acceptance, the evidence and its submission, and the ruling with the win rates by category (decision C1). It also writes the "first round report".
+  - `DisputeProbability`: the weight gains the sale's amount ÷ its segment's mean ticket, capped at `MAX_AMOUNT_FACTOR` (decision A1, review finding 1).
+  - `BusinessCalendar.count_business_days` and `roll_to_business_day_within`; task 23's weekend roll now uses the latter.
+  - Moved for reuse: `build_dispute_batch_ts` (public).
+- **Spec:** SRC-6.4 names the amount; SRC-6.10's overall win rate is about 41%. **Plan:** `dispute_rounds.py` and `dispute_probability.py` in the code layout; task 24 ticked.
+- **The hand-made month (40 merchants, March 2026, scale 0.001):**
+  - rounds: 51 (task 23's 57 disputes fall to 51 with the amount factor)
+  - expired by stall step: 2 never notified, 4 no evidence, 3 late evidence
+  - won of fought by category: fraud 2/4, merchandise_not_received 3/6, not_as_described 0/3, subscription_cancelled 0/6, processing_error 5/7
+  - respond_by 30 days after the notice: 51 (expected 51) ok
+  - auto-accepted: 7 (expected 7) ok
+  - merchant accepted: 9 (expected 6, range 0 to 16) ok
+  - expired: 9 (expected 9, range 0 to 20) ok
+  - fought: 26 (expected 28, range 16 to 41) ok
+  - expired, no evidence: 4 (expected 5, range 0 to 11) ok
+  - expired, late evidence: 3 (expected 3, range 0 to 8) ok
+  - expired, never notified: 2 (expected 1, range 0 to 6) ok
+  - won: 10 (expected 12, range 2 to 22) ok
+  - fought evidence after the 20-day limit: 5 (expected 5, range 0 to 13) ok; the shares are tested on thousands of hand-made disputes
+- **Tests:** 817 pass in CI (lint and unit tests, bundle validate and dbt build), with 99% line coverage (one line not covered). ruff, mypy and sqlfluff are clean. The rule coverage command finds tests for SRC-6.4, SRC-6.8, SRC-6.9, SRC-6.10, SRC-8.3, SRC-8.4, SRC-8.5, SRC-8.6, SRC-8.7, SRC-8.9, SRC-8.10, SRC-B.4 and SRC-C.4, and there are no unknown IDs.
+- **`/code-review`:** one important finding, fixed (see Code review).
+- **Not yet:** pre-arbitration and arbitration (task 25); the notifications (task 26); the case actions file (task 27); saving the rounds (task 29); M6 on the full run (task 31).
