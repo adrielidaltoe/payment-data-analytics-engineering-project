@@ -237,6 +237,66 @@ class TestBusinessCalendar:
 
         assert rolled_dates == [FRIDAY, MONDAY, MONDAY]
 
+    def test_count_business_days_matches_day_by_day_count(
+        self, spark: SparkSession, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-C.6: every start and end day over three weeks, ends before
+        starts included."""
+        cases = [
+            (MONDAY + timedelta(days=start), MONDAY + timedelta(days=end))
+            for start in range(21)
+            for end in range(21)
+        ]
+
+        day_counts = compute_values(
+            spark,
+            cases,
+            "start_date date, end_date date",
+            calendar.count_business_days(F.col("start_date"), F.col("end_date")),
+        )
+
+        assert day_counts == [
+            sum(
+                1
+                for offset in range(1, (end_date - start_date).days + 1)
+                if (start_date + timedelta(days=offset)).weekday() < 5
+            )
+            for start_date, end_date in cases
+        ]
+
+    def test_count_business_days_friday_to_monday_is_one(
+        self, spark: SparkSession, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-C.6: Friday to Monday is 1; Saturday to Sunday is 0."""
+        day_counts = compute_values(
+            spark,
+            [(FRIDAY, MONDAY), (SATURDAY, SUNDAY), (MONDAY, FRIDAY)],
+            "start_date date, end_date date",
+            calendar.count_business_days(F.col("start_date"), F.col("end_date")),
+        )
+
+        assert day_counts == [1, 0, 0]
+
+    def test_roll_to_business_day_within_monday_or_friday_before(
+        self, spark: SparkSession, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-C.6: a weekend goes to Monday, or to Friday when Monday passes
+        the last day."""
+        rolled_dates = compute_values(
+            spark,
+            [
+                (FRIDAY, FRIDAY - timedelta(days=3)),
+                (SATURDAY, MONDAY),
+                (SUNDAY, MONDAY),
+                (SATURDAY, SUNDAY),
+                (SUNDAY, SUNDAY),
+            ],
+            "on_date date, last_date date",
+            calendar.roll_to_business_day_within(F.col("on_date"), F.col("last_date")),
+        )
+
+        assert rolled_dates == [FRIDAY, MONDAY, MONDAY, FRIDAY, FRIDAY]
+
     def test_add_business_days_matches_day_by_day_count(
         self, spark: SparkSession, calendar: BusinessCalendar
     ) -> None:
@@ -450,6 +510,16 @@ class TestBusinessCalendar:
             ("roll_to_business_day", "on_date is null in roll_to_business_day"),
             ("add_business_days_date", "on_date is null in add_business_days"),
             ("add_business_days_count", "day_count is null in add_business_days"),
+            ("count_business_days_start", "start_date is null in count_business_days"),
+            ("count_business_days_end", "end_date is null in count_business_days"),
+            (
+                "roll_to_business_day_within_date",
+                "on_date is null in roll_to_business_day_within",
+            ),
+            (
+                "roll_to_business_day_within_last",
+                "last_date is null in roll_to_business_day_within",
+            ),
             ("place_in_working_hours_date", "on_date is null in place_in_working_hours"),
             (
                 "place_in_working_hours_share",
@@ -482,6 +552,18 @@ class TestBusinessCalendar:
             "add_business_days_date": calendar.add_business_days(null_date, 1),
             "add_business_days_count": calendar.add_business_days(
                 F.lit(MONDAY), F.lit(None).cast("int")
+            ),
+            "count_business_days_start": calendar.count_business_days(
+                null_date, F.lit(MONDAY)
+            ),
+            "count_business_days_end": calendar.count_business_days(
+                F.lit(MONDAY), null_date
+            ),
+            "roll_to_business_day_within_date": calendar.roll_to_business_day_within(
+                null_date, F.lit(MONDAY)
+            ),
+            "roll_to_business_day_within_last": calendar.roll_to_business_day_within(
+                F.lit(SATURDAY), null_date
             ),
             "place_in_working_hours_date": calendar.place_in_working_hours(
                 null_date, F.lit(0.5)

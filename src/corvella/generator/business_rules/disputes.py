@@ -577,18 +577,14 @@ class DisputeBuilder:
             F.date_add(sale_date, delay_days.cast("int")),
             F.date_add(F.col("settlement_date"), 1),
         )
-        rolled_date = self._calendar.roll_to_business_day(drawn_date)
-        friday_before = F.date_sub(
-            drawn_date, self._calendar.get_weekday_index(drawn_date) - 4
+        received_date = self._calendar.roll_to_business_day_within(
+            drawn_date, F.date_add(sale_date, self._window_days)
         )
-        received_date = F.when(
-            rolled_date > F.date_add(sale_date, self._window_days), friday_before
-        ).otherwise(rolled_date)
         batch_number = self._random_values.draw_integer(
             "payment_id", "dispute_batch", 0, len(DISPUTE_BATCH_HOURS) - 1
         )
         return disputed_sales.withColumn(
-            "received_ts", _build_batch_ts(received_date, batch_number)
+            "received_ts", build_dispute_batch_ts(received_date, batch_number)
         )
 
     def _build_alert_chargebacks(
@@ -617,7 +613,7 @@ class DisputeBuilder:
         received_date = self._calendar.roll_to_business_day(F.col("chargeback_date"))
         received_ts = F.when(
             F.col("path").isNull(), F.raise_error(no_payment_message)
-        ).otherwise(_build_batch_ts(received_date, F.lit(0)))
+        ).otherwise(build_dispute_batch_ts(received_date, F.lit(0)))
         return (
             alert_chargebacks.select(
                 "payment_id",
@@ -809,7 +805,7 @@ class DisputeBuilder:
         )
 
 
-def _build_batch_ts(received_date: Column, batch_number: Column) -> Column:
+def build_dispute_batch_ts(received_date: Column, batch_number: Column) -> Column:
     """Build the time of one of a day's dispute batches (SRC-F.1).
 
     Args:

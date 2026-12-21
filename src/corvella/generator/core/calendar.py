@@ -218,6 +218,56 @@ class BusinessCalendar:
         result_date = _fail_if_null(count, "day_count", "add_business_days", result_date)
         return _fail_if_null(on_date, "on_date", "add_business_days", result_date)
 
+    def count_business_days(self, start_date: Column, end_date: Column) -> Column:
+        """Count the business days after `start_date`, up to and including `end_date`.
+
+        Friday to the next Monday is 1; an end on or before the start is 0.
+
+        Args:
+            start_date: Column of dates.
+            end_date: Column of dates.
+
+        Returns:
+            An `int` column expression, 0 or more.
+        """
+        day_count = F.greatest(
+            _count_business_days_since_epoch(end_date)
+            - _count_business_days_since_epoch(start_date),
+            F.lit(0),
+        ).cast("int")
+        day_count = _fail_if_null(
+            start_date, "start_date", "count_business_days", day_count
+        )
+        return _fail_if_null(end_date, "end_date", "count_business_days", day_count)
+
+    def roll_to_business_day_within(self, on_date: Column, last_date: Column) -> Column:
+        """Keep a business day, or roll a weekend date to a business day by `last_date`.
+
+        A weekend date moves forward to Monday, or back to the Friday before
+        when Monday would pass `last_date`. A business day is kept, even after
+        `last_date`.
+
+        Args:
+            on_date: Column of dates.
+            last_date: Column of the last dates a weekend may roll forward to.
+
+        Returns:
+            A `date` column expression.
+        """
+        weekday_index = _get_weekday_index(on_date)
+        monday_after = _roll_weekend_forward(on_date)
+        friday_before = F.date_sub(on_date, weekday_index - 4)
+        rolled_date = F.when(
+            (weekday_index >= _SATURDAY_INDEX) & (monday_after > last_date),
+            friday_before,
+        ).otherwise(monday_after)
+        rolled_date = _fail_if_null(
+            last_date, "last_date", "roll_to_business_day_within", rolled_date
+        )
+        return _fail_if_null(
+            on_date, "on_date", "roll_to_business_day_within", rolled_date
+        )
+
     def place_in_working_hours(self, on_date: Column, day_share: Column) -> Column:
         """Place a time within the working hours of a business day (SRC-8.10).
 
@@ -370,6 +420,26 @@ def _get_weekday_index(on_date: Column) -> Column:
         An `int` column expression.
     """
     return F.pmod(F.dayofweek(on_date) + 5, F.lit(7))
+
+
+def _count_business_days_since_epoch(on_date: Column) -> Column:
+    """Count the business days from Monday 1969-12-29 up to and including a date.
+
+    Spark's day 0, 1970-01-01, is a Thursday, so the days since that Monday are
+    the day number + 3.
+
+    Args:
+        on_date: Column of dates.
+
+    Returns:
+        A `bigint` column expression.
+    """
+    days_since_monday = F.unix_date(on_date).cast("bigint") + 3
+    weekday_index = F.pmod(days_since_monday, F.lit(7))
+    whole_weeks = (days_since_monday - weekday_index) / 7
+    return whole_weeks.cast("bigint") * _BUSINESS_DAYS_PER_WEEK + F.least(
+        weekday_index + 1, F.lit(_BUSINESS_DAYS_PER_WEEK)
+    )
 
 
 def _roll_weekend_forward(on_date: Column) -> Column:

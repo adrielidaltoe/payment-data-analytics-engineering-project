@@ -274,7 +274,7 @@ One event per notice a network sends about a dispute. The notices of one dispute
 
 **Generation rules**
 
-- **SRC-6.4 Which sales are disputed:** each settled sale has a dispute probability built from its merchant's segment (subscriptions highest, restaurants and retail lowest), its risk tier, a per-merchant factor, and a portfolio trend calibrated to the targets below. A payment has at most one dispute, and a fully refunded payment is never disputed.
+- **SRC-6.4 Which sales are disputed:** each settled sale has a dispute probability built from its merchant's segment (subscriptions highest, restaurants and retail lowest), its risk tier, a per-merchant factor, its amount (larger sales are disputed more often, so about 12% of disputes fall under the $25 auto-accept limit), and a portfolio trend calibrated to the targets below. A payment has at most one dispute, and a fully refunded payment is never disputed.
 - **SRC-6.5 When:** the chargeback arrives 1 to 120 days after the sale: about 60% within 30 days, 85% within 60 days, the rest up to 120. Notices only arrive on business days.
 - **SRC-6.6 Amount:** the full sale amount in 92% of disputes, part of it in 8% (mostly `processing_error`).
 - **SRC-6.7 Reason category by segment:** e-commerce mostly `fraud` and `merchandise_not_received`; subscriptions mostly `subscription_cancelled`; restaurants and retail mostly `processing_error` and `fraud`. The reason code is then picked from the network's codes for that category.
@@ -288,7 +288,7 @@ One event per notice a network sends about a dispute. The notices of one dispute
   | Expired | about 18% | No evidence submitted by `respond_by` (see Source 8 for where they stall) |
   | Fought | about 57% | `dispute_won` or `dispute_lost` arrives 20 to 45 days after the evidence is submitted |
 
-- **SRC-6.10 Win rate of fought disputes:** about 45% overall, varying by reason category: `processing_error` 60%, `merchandise_not_received` 55%, `not_as_described` 40%, `subscription_cancelled` 35%, `fraud` 30%.
+- **SRC-6.10 Win rate of fought disputes:** about 41% overall, varying by reason category: `processing_error` 60%, `merchandise_not_received` 55%, `not_as_described` 40%, `subscription_cancelled` 35%, `fraud` 30%.
 - **SRC-6.11 Second round (pre-arbitration):** 15% of won disputes get a `pre_arbitration_opened` 10 to 30 days after the win, with a new `respond_by`. The merchant accepts 40% of them and fights the rest, winning half. The [steps of a dispute](../../business_context.md#steps-of-a-dispute) explain pre-arbitration and arbitration.
 - **SRC-6.12 Third round (arbitration):** the merchant escalates 3% of lost pre-arbitrations to the network, mostly the largest amounts, because the loser pays a high fee. `arbitration_opened` arrives 5 to 15 days after the `dispute_lost`, with a new `respond_by`. The merchant has already chosen to fight, so this round is never accepted and never expires. The network's ruling, `dispute_won` or `dispute_lost`, arrives 30 to 60 days after the evidence is submitted, and the merchant wins half. The arbitration fee is not in the data.
 

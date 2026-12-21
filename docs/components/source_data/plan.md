@@ -122,7 +122,9 @@ src/corvella/generator/
 │   ├── payment_lifecycle.py build_payment_paths: runs the four steps in order
 │   ├── refunds.py           refunds of settled payments
 │   ├── alerts.py            early alerts and the refunds they trigger
-│   ├── disputes.py          disputed sales, rounds, outcomes, case timing
+│   ├── dispute_probability.py  each settled sale's chance of a dispute
+│   ├── disputes.py          disputed sales: when, how much, why
+│   ├── dispute_rounds.py    each round's deadline, outcome and case timing
 │   └── balances.py          daily balance, reserve and write-offs per merchant
 ├── sources/                 how each source system delivers what happened
 │   ├── base.py              SourceGenerator: build_source_table (select → arrival → traps), write_files
@@ -198,7 +200,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 - [x] **[21. Gateway refunds and early alerts sources (Sources 4 and 7)](tasks/21-gateway-refunds-and-early-alerts-sources.md).** Hourly JSON Lines files of every refund, ordinary and alert refunds from one refunds table, with the gateway's late files and resends; the early alerts split into their two events (`ale_` IDs), in the network's four daily batches, never late.
 - [x] **[22. Settlement source (Source 5)](tasks/22-settlement-source.md).** Sale and refund lines, plus the adjustment trap; the late file trap (SRC-T.4) is `BusinessDayFiles` from task 9, given a late share of 2%.
 - [x] **[23. Disputed sales](tasks/23-disputed-sales.md).** `business_rules/disputes.py`: dispute probability (segment, tier, merchant factor, drift, portfolio trend), timing, amount and reason codes (read by a new `SeedReader` method for `reason_codes`), plus the chargebacks that follow expired alerts and the unmatched acquirer reference trap.
-- [ ] **24. First round outcomes and case timing.** Auto-accepted, accepted, expired (with where they stall) and fought, with the win rates by reason category.
+- [x] **[24. First round outcomes and case timing](tasks/24-first-round-outcomes.md).** `business_rules/dispute_rounds.py`: auto-accepted, accepted, expired (with where they stall) and fought, with the win rates by reason category, and the time of each step of the case; the dispute probability grows with the sale's amount.
 - [ ] **25. Pre-arbitration and arbitration.**
 - [ ] **26. Dispute notifications source (Source 6).** Network batches on business days, with the duplicate trap.
 - [ ] **27. Case actions source (Source 8).**
