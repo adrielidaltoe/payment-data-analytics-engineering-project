@@ -2,7 +2,8 @@
 
 `DisputeProbability` gives every eligible sale of one sale month a dispute
 probability: its merchant's segment weight × the tier weight on the day of the
-sale × a per-merchant factor, times one scale for the month. The scale is
+sale × a per-merchant factor × its amount over its segment's mean ticket, times
+one scale for the month (the amount: task 24's decision A1). The scale is
 chosen so that the month's expected disputes equal its target, the portfolio
 trend summed over its settled sales (decisions A1 and I1 of task 23). The sales
 of a drifting merchant take its planned rate instead (task 13c).
@@ -28,6 +29,7 @@ from corvella.generator.business_rules.merchant_drift import (
 from corvella.generator.business_rules.payment_path_format import (
     PAYMENT_PATH_COLUMN_TYPES,
 )
+from corvella.generator.business_rules.payments import MEAN_TICKET_BY_SEGMENT
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.core.checks import check_column_types
 from corvella.generator.core.random_value_generator import RandomValueGenerator
@@ -41,6 +43,24 @@ SEGMENT_WEIGHTS = {
 }
 """Each segment's dispute weight: subscriptions highest, restaurants and retail
 lowest (SRC-6.4, decision C1)."""
+
+_SEGMENT_WEIGHTS_PER_DOLLAR = {
+    segment: weight / MEAN_TICKET_BY_SEGMENT[segment]
+    for segment, weight in SEGMENT_WEIGHTS.items()
+}
+"""Each segment's weight ÷ its mean ticket: × the amount, it gives the segment
+and amount parts of a sale's weight in one lookup (task 24's decision A1)."""
+
+MAX_AMOUNT_FACTOR = 10.0
+"""The most a sale's amount can count, in multiples of its segment's mean ticket.
+Without a cap, a $5,000 sale of a high-tier subscriptions merchant would get a
+probability above 1 (task 24's review finding)."""
+
+_SEGMENT_AMOUNT_CAPS = {
+    segment: MAX_AMOUNT_FACTOR * mean_ticket
+    for segment, mean_ticket in MEAN_TICKET_BY_SEGMENT.items()
+}
+"""The amount, in dollars, above which a sale of each segment counts no more."""
 
 TIER_WEIGHTS = {"low": 0.6, "medium": 1.0, "high": 1.8}
 """Each risk tier's dispute weight (SRC-6.4, decision C1)."""
@@ -70,7 +90,13 @@ DISPUTE_PROBABILITY_COLUMN = "dispute_probability"
 SETTLED_SALE_COLUMN_TYPES: dict[str, DataType] = {
     **{
         column_name: PAYMENT_PATH_COLUMN_TYPES[column_name]
-        for column_name in ("payment_id", "merchant_id", "event_ts", "segment")
+        for column_name in (
+            "payment_id",
+            "merchant_id",
+            "event_ts",
+            "segment",
+            "captured_amount",
+        )
     },
     IS_ELIGIBLE_COLUMN: BooleanType(),
 }
@@ -293,13 +319,20 @@ class DisputeProbability:
         ).drop("version_merchant_id", _VERSION_FROM_COLUMN, _VERSION_UNTIL_COLUMN)
 
     def _add_weight(self, settled_sales: DataFrame) -> DataFrame:
-        """Add each sale's weight: segment × tier × merchant factor (SRC-6.4).
+        """Add each sale's weight: segment × tier × merchant factor × amount (SRC-6.4).
+
+        The amount counts as `captured_amount` ÷ the segment's mean ticket, so
+        larger sales are disputed more often and about 13% of disputes are
+        under the $25 auto-accept limit (SRC-6.9, task 24's decision A1). An
+        amount counts at most `MAX_AMOUNT_FACTOR` times the mean ticket, so the
+        probability stays under 1.
 
         A sale without a merchant version at its time, or of a segment or tier
         without a weight, stops the job, naming the payment.
 
         Args:
-            settled_sales: The settled sales, with `segment` and the sale's tier.
+            settled_sales: The settled sales, with `segment`, `captured_amount`
+                and the sale's tier.
 
         Returns:
             `settled_sales` with the temporary weight column.
@@ -313,7 +346,11 @@ class DisputeProbability:
             F.col("event_ts").cast("string"),
         )
         weight = (
-            look_up_value("segment", SEGMENT_WEIGHTS, "dispute weight")
+            look_up_value("segment", _SEGMENT_WEIGHTS_PER_DOLLAR, "dispute weight")
+            * F.least(
+                F.col("captured_amount").cast("double"),
+                look_up_value("segment", _SEGMENT_AMOUNT_CAPS, "dispute weight"),
+            )
             * look_up_value(_SALE_TIER_COLUMN, TIER_WEIGHTS, "dispute weight")
             * self.build_merchant_factor()
         )

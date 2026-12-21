@@ -1,6 +1,8 @@
+import math
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from statistics import NormalDist
 from typing import Any
 
 import pytest
@@ -23,6 +25,11 @@ from corvella.generator.business_rules.merchant_drift import (
     DISPUTE_DELAY_DAYS,
     DRIFT_PLAN_COLUMN_TYPES,
     DRIFT_START_RATE,
+)
+from corvella.generator.business_rules.merchants import SEGMENT_SHARES
+from corvella.generator.business_rules.payments import (
+    MEAN_TICKET_BY_SEGMENT,
+    TICKET_SPREAD,
 )
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.scenario import GenerationScenario
@@ -51,8 +58,17 @@ def make_sale(
     sale_date: date,
     segment: str = "ecommerce",
     is_eligible: bool = True,
+    captured_amount: Decimal | None = None,
 ) -> dict[str, Any]:
-    """Make one settled sale, sold at 15:00 UTC (the same Eastern date)."""
+    """Make one settled sale, sold at 15:00 UTC (the same Eastern date).
+
+    The amount defaults to the segment's mean ticket, so its amount factor is 1
+    ($50 for a segment without one, which the tests of unknown segments use).
+    """
+    if captured_amount is None:
+        captured_amount = Decimal(
+            str(MEAN_TICKET_BY_SEGMENT.get(segment, 50.0))
+        ).quantize(Decimal("0.01"))
     return {
         "payment_id": payment_id,
         "merchant_id": merchant_id,
@@ -60,6 +76,7 @@ def make_sale(
         + timedelta(hours=15),
         "segment": segment,
         "is_eligible": is_eligible,
+        "captured_amount": captured_amount,
     }
 
 
@@ -239,6 +256,123 @@ class TestDisputeProbability:
         assert SEGMENT_WEIGHTS["restaurants"] == min(SEGMENT_WEIGHTS.values())
         assert SEGMENT_WEIGHTS["retail"] == min(SEGMENT_WEIGHTS.values())
         assert TIER_WEIGHTS["low"] < TIER_WEIGHTS["medium"] < TIER_WEIGHTS["high"]
+
+    def test_add_dispute_probability_amount_factor(
+        self,
+        dispute_probability: DisputeProbability,
+        make_table: Callable[..., DataFrame],
+        no_drift_plans: DataFrame,
+    ) -> None:
+        """SRC-6.4: a sale's probability grows with its amount over its
+        segment's mean ticket (task 24's decision A1): $20, $40 and $80 sales of
+        one merchant on one day double each time."""
+        sales = [
+            make_sale(
+                f"pay_{amount}",
+                "mer_1",
+                date(2026, 3, 10),
+                captured_amount=Decimal(amount),
+            )
+            for amount in ("20.00", "40.00", "80.00")
+        ]
+        eligible_sales = dispute_probability.add_dispute_probability(
+            make_table(SETTLED_SALE_COLUMN_TYPES, sales),
+            make_table(VERSION_KEY_COLUMN_TYPES, [make_version("mer_1")]),
+            no_drift_plans,
+            alert_chargeback_count=0,
+        )
+
+        probabilities = collect_probabilities(eligible_sales)
+
+        assert probabilities["pay_40.00"] == pytest.approx(2 * probabilities["pay_20.00"])
+        assert probabilities["pay_80.00"] == pytest.approx(2 * probabilities["pay_40.00"])
+
+    def test_add_dispute_probability_amount_factor_capped(
+        self,
+        dispute_probability: DisputeProbability,
+        make_table: Callable[..., DataFrame],
+        no_drift_plans: DataFrame,
+    ) -> None:
+        """SRC-6.4: an amount counts at most 10 times its segment's mean ticket
+        (task 24's review finding): an ecommerce sale of $850 is 10 times as
+        likely to be disputed as one of $85, and a sale of $5,000 no more
+        likely than one of $850."""
+        sales = [
+            make_sale(
+                f"pay_{amount}",
+                "mer_1",
+                date(2026, 3, 10),
+                captured_amount=Decimal(amount),
+            )
+            for amount in ("85.00", "850.00", "5000.00")
+        ]
+        eligible_sales = dispute_probability.add_dispute_probability(
+            make_table(SETTLED_SALE_COLUMN_TYPES, sales),
+            make_table(VERSION_KEY_COLUMN_TYPES, [make_version("mer_1")]),
+            no_drift_plans,
+            alert_chargeback_count=0,
+        )
+
+        probabilities = collect_probabilities(eligible_sales)
+
+        assert probabilities["pay_850.00"] == pytest.approx(
+            10 * probabilities["pay_85.00"]
+        )
+        assert probabilities["pay_5000.00"] == pytest.approx(probabilities["pay_850.00"])
+
+    def test_add_dispute_probability_under_limit_share(
+        self,
+        spark: SparkSession,
+        dispute_probability: DisputeProbability,
+        make_table: Callable[..., DataFrame],
+        no_drift_plans: DataFrame,
+    ) -> None:
+        """SRC-6.9: with the segment mix of SEGMENT_SHARES and each segment's
+        amounts at 1,000 evenly spaced points of its log-normal ticket, about 12%
+        of the expected disputes come from sales under the $25 auto-accept limit
+        (about 32% without the amount factor, task 24's decision A1)."""
+        quantiles = [NormalDist().inv_cdf((point + 0.5) / 1000) for point in range(1000)]
+        sales = []
+        for segment, share in SEGMENT_SHARES.items():
+            log_mean = math.log(MEAN_TICKET_BY_SEGMENT[segment]) - TICKET_SPREAD**2 / 2
+            for repeat in range(share // 10):
+                for point, quantile in enumerate(quantiles):
+                    amount = math.exp(log_mean + TICKET_SPREAD * quantile)
+                    sales.append(
+                        make_sale(
+                            f"pay_{segment}_{repeat}_{point}",
+                            f"mer_{segment}",
+                            date(2026, 3, 10),
+                            segment,
+                            captured_amount=Decimal(f"{min(amount, 5000.0):.2f}"),
+                        )
+                    )
+        merchant_ids = [f"mer_{segment}" for segment in SEGMENT_SHARES]
+        eligible_sales = dispute_probability.add_dispute_probability(
+            make_table(SETTLED_SALE_COLUMN_TYPES, sales),
+            make_table(
+                VERSION_KEY_COLUMN_TYPES,
+                [make_version(merchant_id) for merchant_id in merchant_ids],
+            ),
+            no_drift_plans,
+            alert_chargeback_count=0,
+        )
+        factors = get_merchant_factors(spark, dispute_probability, merchant_ids)
+
+        # Each segment has one merchant: its factor is taken out, so the segments
+        # weigh as their weights and shares say.
+        rows = eligible_sales.collect()
+        weights = [
+            (
+                row["captured_amount"],
+                row[DISPUTE_PROBABILITY_COLUMN] / factors[row["merchant_id"]],
+            )
+            for row in rows
+        ]
+        under_limit = sum(weight for amount, weight in weights if amount < Decimal(25))
+        total = sum(weight for _, weight in weights)
+
+        assert under_limit / total == pytest.approx(0.12, abs=0.015)
 
     def test_add_dispute_probability_tier_at_sale_time(
         self,

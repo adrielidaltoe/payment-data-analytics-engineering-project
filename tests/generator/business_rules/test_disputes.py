@@ -588,16 +588,16 @@ class TestDisputeBuilder:
 
         assert report.title == "disputes report"
         assert report.list_lines() == [
-            "disputes: 57 (51 sale, 6 alert); month's scale 0.002921",
+            "disputes: 51 (45 sale, 6 alert); month's scale 0.002871",
             "month's target: 53.7 disputes over the sales of 2026-03-01 to 2026-03-31",
-            "categories: 12 fraud, 12 merchandise_not_received, 5 not_as_described, "
-            "12 subscription_cancelled, 16 processing_error",
-            "mean risk score: fraud 0.24, others 0.05",
-            "received within 30 days: 36 (expected 31, range 17 to 45) ok",
-            "received within 60 days: 43 (expected 43, range 33 to 54) ok",
-            "partial disputes: 5 (expected 6, range 0 to 15) ok",
+            "categories: 8 fraud, 9 merchandise_not_received, 6 not_as_described, "
+            "11 subscription_cancelled, 17 processing_error",
+            "mean risk score: fraud 0.30, others 0.04",
+            "received within 30 days: 33 (expected 27, range 14 to 40) ok",
+            "received within 60 days: 38 (expected 38, range 29 to 48) ok",
+            "partial disputes: 3 (expected 6, range 0 to 15) ok",
             "unmatched references: 0 (expected 0, range 0 to 2) ok",
-            "sale disputes: 51 (expected 48, range 20 to 75) ok",
+            "sale disputes: 45 (expected 48, range 20 to 75) ok",
             "alert chargebacks: 6 (expected 6) ok",
         ]
 

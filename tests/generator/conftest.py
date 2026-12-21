@@ -5,8 +5,9 @@ run: 40 merchants (10 per segment) selling every day of March 2026, at 0.1%
 scale, about 15,600 payments, 14,400 of them approved. The payment tests read
 its payments; the payment path and source tests read the same payments after
 `build_payment_paths`, and the refund, alert, dispute and source tests the
-refunds, alerts and disputes built from them. For the disputes, the month's
-merchants have hand-made versions (one tier raise mid-month) and one drift plan.
+refunds, alerts, disputes and dispute rounds built from them. For the
+disputes, the month's merchants have hand-made versions (one tier raise
+mid-month) and one drift plan.
 """
 
 from collections.abc import Callable, Iterator, Mapping
@@ -20,6 +21,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import DataType, StructField, StructType
 
 from corvella.generator.business_rules.alerts import AlertBuilder
+from corvella.generator.business_rules.dispute_rounds import DisputeRoundBuilder
 from corvella.generator.business_rules.disputes import DisputeBuilder
 from corvella.generator.business_rules.merchant_changes import CHANGE_COLUMN_TYPES
 from corvella.generator.business_rules.merchant_drift import DRIFT_PLAN_COLUMN_TYPES
@@ -293,6 +295,31 @@ def month_disputes(
     ).cache()
     yield disputes
     disputes.unpersist()
+
+
+@pytest.fixture(scope="session")
+def auto_accept_limit(repository_root: Path) -> Decimal:
+    """Return the real `auto_accept_limit` threshold, valid at the month's start."""
+    seed_reader = SeedReader(repository_root / "dbt" / "seeds")
+    return seed_reader.get_threshold_value("auto_accept_limit", MONTH.first_day)
+
+
+@pytest.fixture(scope="session")
+def month_round_builder(
+    month_calendar: BusinessCalendar, auto_accept_limit: Decimal
+) -> DisputeRoundBuilder:
+    """Return a builder of dispute rounds for the month's scenario."""
+    return DisputeRoundBuilder(MONTH_SCENARIO, month_calendar, auto_accept_limit)
+
+
+@pytest.fixture(scope="session")
+def month_first_rounds(
+    month_round_builder: DisputeRoundBuilder, month_disputes: DataFrame
+) -> Iterator[DataFrame]:
+    """Return the first rounds of the hand-made month's disputes, cached."""
+    first_rounds = month_round_builder.build_first_rounds(month_disputes).cache()
+    yield first_rounds
+    first_rounds.unpersist()
 
 
 @pytest.fixture(scope="session")
