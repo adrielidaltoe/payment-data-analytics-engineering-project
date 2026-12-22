@@ -8,6 +8,11 @@ its payments; the payment path and source tests read the same payments after
 refunds, alerts, disputes and dispute rounds built from them. For the
 disputes, the month's merchants have hand-made versions (one tier raise
 mid-month) and one drift plan.
+
+Tables that several tests share are saved with `save_table`, not with
+`cache()` (two tests are the exception, see `save_table`): Spark keeps memory
+for every query run over a cached table until the cache is cleared, and over
+the whole suite that outgrew the 2 GB driver (task 25b).
 """
 
 from collections.abc import Callable, Iterator, Mapping
@@ -81,6 +86,9 @@ MONTH_DRIFT_PLAN = {
 TableMaker = Callable[[Mapping[str, DataType], list[dict[str, Any]]], DataFrame]
 """Builds a DataFrame with the given column types from rows given as dicts."""
 
+TableSaver = Callable[[DataFrame], DataFrame]
+"""Computes a table once and returns it with its rows saved (`localCheckpoint`)."""
+
 
 def make_month_merchant_days(spark: SparkSession, sale_month: SaleMonth) -> DataFrame:
     """Make 10 merchants per segment, each selling every day of the month."""
@@ -121,45 +129,39 @@ def month_calendar(spark: SparkSession) -> BusinessCalendar:
 
 @pytest.fixture(scope="session")
 def month_payment_date_counts(
-    spark: SparkSession, month_calendar: BusinessCalendar
-) -> Iterator[DataFrame]:
-    """Return the hand-made month's merchant day counts, cached."""
-    counts = (
-        PaymentVolume(MONTH_SCENARIO, month_calendar)
-        .count_merchant_payment_dates(make_month_merchant_days(spark, MONTH), MONTH)
-        .cache()
+    spark: SparkSession, month_calendar: BusinessCalendar, save_table: TableSaver
+) -> DataFrame:
+    """Return the hand-made month's merchant day counts, saved."""
+    return save_table(
+        PaymentVolume(MONTH_SCENARIO, month_calendar).count_merchant_payment_dates(
+            make_month_merchant_days(spark, MONTH), MONTH
+        )
     )
-    yield counts
-    counts.unpersist()
 
 
 @pytest.fixture(scope="session")
 def month_payments(
-    month_calendar: BusinessCalendar, month_payment_date_counts: DataFrame
-) -> Iterator[DataFrame]:
-    """Return the hand-made month's payments, cached."""
+    month_calendar: BusinessCalendar,
+    month_payment_date_counts: DataFrame,
+    save_table: TableSaver,
+) -> DataFrame:
+    """Return the hand-made month's payments, saved."""
     payment_slots = PaymentVolume(MONTH_SCENARIO, month_calendar).build_payment_slots(
         month_payment_date_counts
     )
-    payments = (
-        PaymentBuilder(MONTH_SCENARIO, month_calendar)
-        .build_payments(payment_slots, MONTH)
-        .cache()
+    return save_table(
+        PaymentBuilder(MONTH_SCENARIO, month_calendar).build_payments(
+            payment_slots, MONTH
+        )
     )
-    yield payments
-    payments.unpersist()
 
 
 @pytest.fixture(scope="session")
 def month_payment_paths(
-    month_calendar: BusinessCalendar, month_payments: DataFrame
-) -> Iterator[DataFrame]:
-    """Return the hand-made month's payments with their paths, cached."""
-    payment_paths = build_payment_paths(
-        month_payments, MONTH_SCENARIO, month_calendar
-    ).cache()
-    yield payment_paths
-    payment_paths.unpersist()
+    month_calendar: BusinessCalendar, month_payments: DataFrame, save_table: TableSaver
+) -> DataFrame:
+    """Return the hand-made month's payments with their paths, saved."""
+    return save_table(build_payment_paths(month_payments, MONTH_SCENARIO, month_calendar))
 
 
 @pytest.fixture(scope="session")
@@ -170,16 +172,14 @@ def month_payment_path_rows(month_payment_paths: DataFrame) -> list[Any]:
 
 @pytest.fixture(scope="session")
 def month_refunds(
-    month_calendar: BusinessCalendar, month_payment_paths: DataFrame
-) -> Iterator[DataFrame]:
-    """Return the hand-made month's ordinary refunds, cached."""
-    refunds = (
-        RefundBuilder(MONTH_SCENARIO, month_calendar)
-        .build_refunds(month_payment_paths)
-        .cache()
+    month_calendar: BusinessCalendar,
+    month_payment_paths: DataFrame,
+    save_table: TableSaver,
+) -> DataFrame:
+    """Return the hand-made month's ordinary refunds, saved."""
+    return save_table(
+        RefundBuilder(MONTH_SCENARIO, month_calendar).build_refunds(month_payment_paths)
     )
-    yield refunds
-    refunds.unpersist()
 
 
 @pytest.fixture(scope="session")
@@ -187,15 +187,14 @@ def month_alerts(
     month_calendar: BusinessCalendar,
     month_payment_paths: DataFrame,
     month_refunds: DataFrame,
-) -> Iterator[DataFrame]:
-    """Return the hand-made month's alerts, cached."""
-    alerts = (
-        AlertBuilder(MONTH_SCENARIO, month_calendar)
-        .build_alerts(month_payment_paths, month_refunds)
-        .cache()
+    save_table: TableSaver,
+) -> DataFrame:
+    """Return the hand-made month's alerts, saved."""
+    return save_table(
+        AlertBuilder(MONTH_SCENARIO, month_calendar).build_alerts(
+            month_payment_paths, month_refunds
+        )
     )
-    yield alerts
-    alerts.unpersist()
 
 
 @pytest.fixture(scope="session")
@@ -203,17 +202,16 @@ def month_all_refunds(
     month_calendar: BusinessCalendar,
     month_refunds: DataFrame,
     month_alerts: DataFrame,
-) -> Iterator[DataFrame]:
-    """Return the hand-made month's ordinary and alert refunds together, cached.
+    save_table: TableSaver,
+) -> DataFrame:
+    """Return the hand-made month's ordinary and alert refunds together, saved.
 
     Task 29 saves the refunds table as this union (decision A1 of task 21).
     """
     alert_refunds = AlertBuilder(MONTH_SCENARIO, month_calendar).build_alert_refunds(
         month_alerts
     )
-    all_refunds = month_refunds.unionByName(alert_refunds).cache()
-    yield all_refunds
-    all_refunds.unpersist()
+    return save_table(month_refunds.unionByName(alert_refunds))
 
 
 def list_month_merchant_ids() -> list[str]:
@@ -284,17 +282,18 @@ def month_disputes(
     month_alerts: DataFrame,
     month_versions: DataFrame,
     month_drift_plans: DataFrame,
-) -> Iterator[DataFrame]:
-    """Return the hand-made month's disputes, cached."""
-    disputes = month_dispute_builder.build_disputes(
-        month_payment_paths,
-        month_all_refunds,
-        month_alerts,
-        month_versions,
-        month_drift_plans,
-    ).cache()
-    yield disputes
-    disputes.unpersist()
+    save_table: TableSaver,
+) -> DataFrame:
+    """Return the hand-made month's disputes, saved."""
+    return save_table(
+        month_dispute_builder.build_disputes(
+            month_payment_paths,
+            month_all_refunds,
+            month_alerts,
+            month_versions,
+            month_drift_plans,
+        )
+    )
 
 
 @pytest.fixture(scope="session")
@@ -314,12 +313,12 @@ def month_round_builder(
 
 @pytest.fixture(scope="session")
 def month_first_rounds(
-    month_round_builder: DisputeRoundBuilder, month_disputes: DataFrame
-) -> Iterator[DataFrame]:
-    """Return the first rounds of the hand-made month's disputes, cached."""
-    first_rounds = month_round_builder.build_first_rounds(month_disputes).cache()
-    yield first_rounds
-    first_rounds.unpersist()
+    month_round_builder: DisputeRoundBuilder,
+    month_disputes: DataFrame,
+    save_table: TableSaver,
+) -> DataFrame:
+    """Return the first rounds of the hand-made month's disputes, saved."""
+    return save_table(month_round_builder.build_first_rounds(month_disputes))
 
 
 @pytest.fixture(scope="session")
@@ -344,6 +343,34 @@ def make_table(spark: SparkSession) -> TableMaker:
         )
 
     return build_table
+
+
+@pytest.fixture(scope="session")
+def save_table() -> TableSaver:
+    """Return a function that saves a table's rows for the tests that share it.
+
+    The table is computed once, right away, and comes back with the same rows
+    and columns, but its plan only points to the saved rows
+    (`localCheckpoint`). Unlike `cache()`, it stays out of Spark's cache
+    manager, which keeps memory for every query run over a cached table until
+    the cache is cleared: over the whole suite that outgrew the 2 GB driver
+    (task 25b). Nothing needs freeing: Spark's cleaner removes the rows once no
+    fixture holds the table.
+
+    For tests only: the generator's own code saves or caches each step's table
+    (task 25, decision E), since `localCheckpoint` may not be supported on
+    serverless compute.
+
+    Two tests still call `cache()`, on purpose: the gateway source's payments
+    with no event and the settlement source's unsettled rows cached together.
+    They reproduce task 18's decision D, a filter merge Spark makes only over a
+    cached input (task 25b, decision E1).
+    """
+
+    def save(table: DataFrame) -> DataFrame:
+        return table.localCheckpoint(eager=True)
+
+    return save
 
 
 @pytest.fixture(scope="session")

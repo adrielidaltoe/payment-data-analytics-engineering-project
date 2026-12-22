@@ -39,14 +39,7 @@ jobs:
 
       # The Spark tests need Java 17, the same JDK as serverless environment
       # version 6. The runner image already has it installed.
-      # Two processes, each with its own Spark session: in one, Spark keeps
-      # the large plans of the business rules tests until the whole suite
-      # runs out of memory (task 25, decision F). The second run appends its
-      # coverage to the first and prints the report for both.
-      - run: pytest --ignore=tests/generator/business_rules --cov-report=
-        env:
-          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
-      - run: pytest tests/generator/business_rules --cov-append
+      - run: pytest
         env:
           JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
 

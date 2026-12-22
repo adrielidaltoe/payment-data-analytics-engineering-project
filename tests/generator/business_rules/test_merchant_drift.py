@@ -1,6 +1,6 @@
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -137,12 +137,12 @@ def build_merchant_plans(
 
 @pytest.fixture(scope="module")
 def merchant_plans(
-    spark: SparkSession, merchant_categories: tuple[MerchantCategory, ...]
-) -> Iterator[DataFrame]:
-    """Build the spec scenario's merchant plans once, kept in memory."""
-    plans = build_merchant_plans(spark, SPEC_SCENARIO, merchant_categories).cache()
-    yield plans
-    plans.unpersist()
+    spark: SparkSession,
+    merchant_categories: tuple[MerchantCategory, ...],
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the spec scenario's merchant plans once, saved."""
+    return save_table(build_merchant_plans(spark, SPEC_SCENARIO, merchant_categories))
 
 
 @pytest.fixture(scope="module")
@@ -150,22 +150,23 @@ def ordinary_changes(
     spark: SparkSession,
     merchant_categories: tuple[MerchantCategory, ...],
     merchant_plans: DataFrame,
-) -> Iterator[DataFrame]:
-    """Build the spec scenario's ordinary changes once, kept in memory."""
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the spec scenario's ordinary changes once, saved."""
     timeline = MerchantTimeline(
         SPEC_SCENARIO, BusinessCalendar(spark), merchant_categories
     )
-    changes = timeline.build_changes(merchant_plans).cache()
-    yield changes
-    changes.unpersist()
+    return save_table(timeline.build_changes(merchant_plans))
 
 
 @pytest.fixture(scope="module")
-def drift_plans(drift: MerchantDrift, merchant_plans: DataFrame) -> Iterator[DataFrame]:
-    """Build the spec scenario's drift plans once, kept in memory."""
-    plans = drift.build_drift_plans(merchant_plans).cache()
-    yield plans
-    plans.unpersist()
+def drift_plans(
+    drift: MerchantDrift,
+    merchant_plans: DataFrame,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the spec scenario's drift plans once, saved."""
+    return save_table(drift.build_drift_plans(merchant_plans))
 
 
 @pytest.fixture(scope="module")
@@ -176,12 +177,13 @@ def plan_rows(drift_plans: DataFrame) -> list[Row]:
 
 @pytest.fixture(scope="module")
 def changes(
-    drift: MerchantDrift, ordinary_changes: DataFrame, drift_plans: DataFrame
-) -> Iterator[DataFrame]:
-    """Apply the spec scenario's drifts to its ordinary changes, kept in memory."""
-    applied_changes = drift.apply_drifts(ordinary_changes, drift_plans).cache()
-    yield applied_changes
-    applied_changes.unpersist()
+    drift: MerchantDrift,
+    ordinary_changes: DataFrame,
+    drift_plans: DataFrame,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Apply the spec scenario's drifts to its ordinary changes, saved."""
+    return save_table(drift.apply_drifts(ordinary_changes, drift_plans))
 
 
 def collect_change_rows(changes: DataFrame, calendar: BusinessCalendar) -> list[Row]:

@@ -132,11 +132,8 @@ uv run ruff check .          # lint
 uv run ruff format --check . # formatting
 uv run mypy                  # types of src/, strict
 uv run sqlfluff lint dbt      # SQL style of the dbt models
-uv run pytest --ignore=tests/generator/business_rules --cov-report=  # unit tests, part 1
-uv run pytest tests/generator/business_rules --cov-append            # part 2, with the coverage report
+uv run pytest                # unit tests, with a coverage report
 ```
-
-The unit tests run in two pytest processes, each with its own Spark session. In one process, Spark keeps the large plans of the business rules tests in memory until the whole suite runs out of its 2 GB (task 25, decision F). The second command adds its coverage to the first one's and prints the report for both. `uv run pytest <folder or file>` still runs any part of the tests alone.
 
 pytest prints the coverage of `src/corvella`: the share of lines the tests ran, and the line numbers no test reached. There is no minimum percentage. In PySpark, one line can hold several cases (for example `F.when(...).otherwise(...)`), and coverage counts the line as covered once it runs, even if the test data reaches only one case. So the report finds untested code, and each generation rule still needs test rows for every one of its cases.
 

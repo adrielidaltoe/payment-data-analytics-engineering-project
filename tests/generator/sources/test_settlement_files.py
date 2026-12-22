@@ -1,5 +1,5 @@
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -202,13 +202,14 @@ def month_source_table(
     settlement_source: SettlementFilesSource,
     month_payment_paths: DataFrame,
     month_all_refunds: DataFrame,
-) -> Iterator[DataFrame]:
-    """Build the hand-made month's settlement source table once, kept in memory."""
-    source_table = settlement_source.build_source_table(
-        {"payments": month_payment_paths, "refunds": month_all_refunds}
-    ).cache()
-    yield source_table
-    source_table.unpersist()
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the hand-made month's settlement source table once, saved."""
+    return save_table(
+        settlement_source.build_source_table(
+            {"payments": month_payment_paths, "refunds": month_all_refunds}
+        )
+    )
 
 
 def get_first_line_number(line_type: str) -> Column:

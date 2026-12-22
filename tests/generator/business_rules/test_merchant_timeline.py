@@ -1,6 +1,6 @@
 import re
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -120,22 +120,23 @@ def merchant_plans(
     spark: SparkSession,
     merchant_categories: tuple[MerchantCategory, ...],
     timeline: MerchantTimeline,
-) -> Iterator[DataFrame]:
-    """Build the spec scenario's merchant plans once, kept in memory for the module."""
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the spec scenario's merchant plans once, saved for the module."""
     merchants = MerchantPopulation(SPEC_SCENARIO, merchant_categories).build_merchants(
         spark
     )
-    built_plans = timeline.build_merchant_plans(merchants).cache()
-    yield built_plans
-    built_plans.unpersist()
+    return save_table(timeline.build_merchant_plans(merchants))
 
 
 @pytest.fixture(scope="module")
-def changes(timeline: MerchantTimeline, merchant_plans: DataFrame) -> Iterator[DataFrame]:
-    """Build the spec scenario's changes once, kept in memory for the module."""
-    built_changes = timeline.build_changes(merchant_plans).cache()
-    yield built_changes
-    built_changes.unpersist()
+def changes(
+    timeline: MerchantTimeline,
+    merchant_plans: DataFrame,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the spec scenario's changes once, saved for the module."""
+    return save_table(timeline.build_changes(merchant_plans))
 
 
 @pytest.fixture(scope="module")

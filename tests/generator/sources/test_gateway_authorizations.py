@@ -1,6 +1,6 @@
 import json
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -159,14 +159,14 @@ def exact_source(
 
 @pytest.fixture(scope="module")
 def month_source_table(
-    authorizations_source: GatewayAuthorizationsSource, month_payment_paths: DataFrame
-) -> Iterator[DataFrame]:
-    """Build the hand-made month's source table once, kept in memory."""
-    source_table = authorizations_source.build_source_table(
-        {"payments": month_payment_paths}
-    ).cache()
-    yield source_table
-    source_table.unpersist()
+    authorizations_source: GatewayAuthorizationsSource,
+    month_payment_paths: DataFrame,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the hand-made month's source table once, saved."""
+    return save_table(
+        authorizations_source.build_source_table({"payments": month_payment_paths})
+    )
 
 
 class TestGatewayAuthorizationsSource:
