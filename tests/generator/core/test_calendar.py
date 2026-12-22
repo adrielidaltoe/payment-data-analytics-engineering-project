@@ -115,6 +115,20 @@ class TestBusinessCalendar:
 
         assert eastern_dates == [expected_date]
 
+    def test_get_eastern_date_or_null_keeps_nulls(
+        self, spark: SparkSession, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-C.5: a null timestamp gives a null date, where `get_eastern_date`
+        stops the job; a timestamp gives its Eastern date."""
+        eastern_dates = compute_values(
+            spark,
+            [(None,), (build_utc_datetime(2026, 7, 15, 3),)],
+            "ts timestamp",
+            calendar.get_eastern_date_or_null(F.col("ts")),
+        )
+
+        assert eastern_dates == [None, date(2026, 7, 14)]
+
     @pytest.mark.parametrize(
         ("eastern_date", "hour", "expected_utc"),
         [

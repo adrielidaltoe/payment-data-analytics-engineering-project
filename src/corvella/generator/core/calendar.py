@@ -66,6 +66,20 @@ class BusinessCalendar:
         eastern_date = F.to_date(F.from_utc_timestamp(timestamp, EASTERN_TIME_ZONE))
         return _fail_if_null(timestamp, "timestamp", "get_eastern_date", eastern_date)
 
+    def get_eastern_date_or_null(self, timestamp: Column) -> Column:
+        """Get the US Eastern date of a UTC timestamp, or null for a null one.
+
+        For steps that many rows don't have, such as a dispute round's
+        submission: `get_eastern_date` stops the job on a null.
+
+        Args:
+            timestamp: Column of UTC timestamps, some null.
+
+        Returns:
+            A `date` column expression.
+        """
+        return F.to_date(F.from_utc_timestamp(timestamp, EASTERN_TIME_ZONE))
+
     def build_utc_timestamp(
         self, eastern_date: Column, seconds_after_midnight: int | Column
     ) -> Column:

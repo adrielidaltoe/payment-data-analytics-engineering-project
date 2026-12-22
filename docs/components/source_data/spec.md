@@ -262,7 +262,7 @@ One event per notice a network sends about a dispute. The notices of one dispute
 | network | STRING | no | visa | `visa` or `mastercard` |
 | notification_type | STRING | no | chargeback_opened | `chargeback_opened`, `pre_arbitration_opened`, `arbitration_opened`, `dispute_won` or `dispute_lost` |
 | reason_code | STRING | opened only | 13.1 | Network's reason code (see the reason code seed) |
-| amount | DECIMAL(18,2) | no | 100.00 | Disputed amount on `*_opened`; amount returned to the merchant on `dispute_won`; 0 on `dispute_lost` |
+| amount | DECIMAL(18,2) | no | 100.00 | Disputed amount on `*_opened`; amount returned to the merchant on `dispute_won`; 0 on `dispute_lost`. On a later round no money moves when it opens: `amount` on `pre_arbitration_opened` and `arbitration_opened` is the amount in dispute, for information, and on its `dispute_won` the amount the merchant holds after it: kept on a pre-arbitration, returned on an arbitration |
 | respond_by | DATE | opened only | 2026-10-21 | Deadline to respond to this round |
 | received_ts | TIMESTAMP | no | 2026-09-21T14:00:00Z | When the notice arrived (the batch time) |
 | cardholder_name | STRING | yes | Cardholder 004812 | Only on `chargeback_opened`; personal data |
@@ -289,8 +289,8 @@ One event per notice a network sends about a dispute. The notices of one dispute
   | Fought | about 57% | `dispute_won` or `dispute_lost` arrives 20 to 45 days after the evidence is submitted |
 
 - **SRC-6.10 Win rate of fought disputes:** about 41% overall, varying by reason category: `processing_error` 60%, `merchandise_not_received` 55%, `not_as_described` 40%, `subscription_cancelled` 35%, `fraud` 30%.
-- **SRC-6.11 Second round (pre-arbitration):** 15% of won disputes get a `pre_arbitration_opened` 10 to 30 days after the win, with a new `respond_by`. The merchant accepts 40% of them and fights the rest, winning half. The [steps of a dispute](../../business_context.md#steps-of-a-dispute) explain pre-arbitration and arbitration.
-- **SRC-6.12 Third round (arbitration):** the merchant escalates 3% of lost pre-arbitrations to the network, mostly the largest amounts, because the loser pays a high fee. `arbitration_opened` arrives 5 to 15 days after the `dispute_lost`, with a new `respond_by`. The merchant has already chosen to fight, so this round is never accepted and never expires. The network's ruling, `dispute_won` or `dispute_lost`, arrives 30 to 60 days after the evidence is submitted, and the merchant wins half. The arbitration fee is not in the data.
+- **SRC-6.11 Second round (pre-arbitration):** 15% of won disputes get a `pre_arbitration_opened` 10 to 30 days after the win, with a new `respond_by`. The merchant accepts 40% of them and fights the rest, winning half. The ruling, `dispute_won` or `dispute_lost`, arrives 20 to 45 days after the evidence is submitted. This round never expires: its case always runs to a decision (SRC-8.11). The [steps of a dispute](../../business_context.md#steps-of-a-dispute) explain pre-arbitration and arbitration.
+- **SRC-6.12 Third round (arbitration):** the merchant escalates 3% of lost pre-arbitrations to the network, mostly the largest amounts, because the loser pays a high fee: each lost pre-arbitration is escalated with a chance of 3% × its amount ÷ the mean amount of the sale month's lost pre-arbitrations, capped at 1. `arbitration_opened` arrives 5 to 15 days after the `dispute_lost`, with a new `respond_by`. The merchant has already chosen to fight, so this round is never accepted and never expires. The network's ruling, `dispute_won` or `dispute_lost`, arrives 30 to 60 days after the evidence is submitted, and the merchant wins half. The arbitration fee is not in the data.
 
 ## Source 7: Early alerts
 
@@ -341,6 +341,7 @@ Corvella Pay's own record of how each dispute was handled. When a chargeback not
 - **SRC-8.8 Arbitration:** the merchant asked for it, so the case gets a single `evidence_submitted` with `stage = arbitration`. The analyst submits it 1 to 5 business days after `arbitration_opened`, always on or before `respond_by`, reusing the evidence from the earlier rounds.
 - **SRC-8.9 Where expired disputes stall:** 55% were notified but no evidence ever arrived, 30% had evidence arrive too late to submit, and 15% were never notified at all. That's what question 3 measures.
 - **SRC-8.10 Working hours:** analyst and merchant actions happen between 8:00 and 20:00 US Eastern on business days. `system` actions follow the chargeback notice within an hour (SRC-8.3), so they also fall within working hours.
+- **SRC-8.11 Pre-arbitration case:** the case runs the first round's steps and timing, without expiry or late evidence. An analyst notifies the merchant 0 to 3 business days after `pre_arbitration_opened` (median 1, a 5% tail up to 10). The merchant accepts 2 to 15 days after notification, or sends evidence from 3 days after notification up to day 20 after the notice, which the analyst submits 1 to 5 business days later, always on or before `respond_by`. Every action has `stage = pre_arbitration`, and the same analyst handles every round of the case.
 
 ## Source 9: Merchants (Know Your Customer system)
 
@@ -388,8 +389,8 @@ Corvella Pay's own record of how each dispute was handled. When a chargeback not
 
 **Generation rules.** The generator keeps a simple ledger per merchant and day:
 
-- **SRC-10.3 Credits:** settled sales minus Corvella Pay's fees (2.9% + $0.30 card-not-present, 2.6% + $0.10 card-present), and amounts recovered on won disputes.
-- **SRC-10.4 Debits:** refunds; on each chargeback, the disputed amount plus the dispute fee from the policy seed.
+- **SRC-10.3 Credits:** settled sales minus Corvella Pay's fees (2.9% + $0.30 card-not-present, 2.6% + $0.10 card-present), and amounts recovered on a won first chargeback or a won arbitration. A won pre-arbitration moves no money: the merchant simply keeps it.
+- **SRC-10.4 Debits:** refunds; on each chargeback, the disputed amount plus the dispute fee from the policy seed. A pre-arbitration or arbitration notice moves no money. When the merchant accepts or loses a pre-arbitration, its amount is debited again on that date, with no new fee. A lost arbitration moves no money, since its pre-arbitration's loss already debited it.
 - **SRC-10.5 Payouts:** each business day, a positive available balance is paid out, minus the reserve contribution (the reserve rate times that day's settled sales). Payouts are not a source file; they only move the balance.
 - **SRC-10.6 Reserve release:** reserve contributions are released into the available balance after 90 days.
 - **SRC-10.7 Losses:** when a merchant's available balance is negative and it is suspended or closed, the reserve covers it first. Any remainder is written off that day in `written_off_amount`, and the available balance goes back to 0.

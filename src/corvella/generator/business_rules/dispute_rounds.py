@@ -2,32 +2,29 @@
 
 `DisputeRoundBuilder` decides, for each dispute of one sale month, how its
 first round ends (SRC-6.9, SRC-6.10) and when each step of its case happens
-(SRC-8.3 to SRC-8.10): the deadline (SRC-6.8), the case opening, the
-merchant's notification, the evidence and its submission, the merchant's
+(SRC-8.3 to SRC-8.10), with `CaseStepScheduler`: the deadline (SRC-6.8), the
+case opening, the merchant's notification, the evidence and its submission, the merchant's
 acceptance and the network's ruling. Each outcome is drawn first and its
 timing fitted to it (task 24's decision B1), so the shares of SRC-6.9 and
-SRC-8.9 hold. Pre-arbitration and arbitration are task 25; the notices and
+SRC-8.9 hold. Pre-arbitration and arbitration are in `later_rounds`; the notices and
 case actions files, tasks 26 and 27.
 """
 
 from decimal import Decimal
 
 import pyspark.sql.functions as F
-from pyspark.sql import Column, DataFrame
+from pyspark.sql import DataFrame
 from pyspark.sql.types import DataType, DateType, DecimalType, StringType, TimestampType
 
+from corvella.generator.business_rules.case_steps import (
+    CASE_OPENED_MAX_SECONDS,
+    NOTIFIED_DATE_COLUMN,
+    CaseStepScheduler,
+    is_round_out_of_order,
+)
 from corvella.generator.business_rules.dispute_probability import look_up_value
-from corvella.generator.business_rules.disputes import (
-    DISPUTE_BATCH_HOURS,
-    DISPUTE_COLUMN_TYPES,
-    build_dispute_batch_ts,
-)
-from corvella.generator.core.calendar import (
-    EASTERN_TIME_ZONE,
-    WORKING_HOURS_END_SECONDS,
-    WORKING_HOURS_START_SECONDS,
-    BusinessCalendar,
-)
+from corvella.generator.business_rules.disputes import DISPUTE_COLUMN_TYPES
+from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.core.checks import check_column_types
 from corvella.generator.core.count_report import (
     CountReport,
@@ -84,29 +81,6 @@ WIN_RATE_BY_CATEGORY = {
 }
 """The chance a fought dispute is won, by reason category (SRC-6.10, decision C1)."""
 
-CASE_OPENED_MAX_SECONDS = 3599
-"""The case opens up to this many seconds after the notice (SRC-8.3)."""
-
-NOTIFY_DELAY_SHARES = {"0": 20, "1": 40, "2": 25, "3": 15}
-"""Business days from opening to notification, with their shares in percent:
-median 1 (SRC-8.4)."""
-
-NOTIFY_TAIL_SHARE = 0.05
-"""The share of cases notified late, when the queue is backed up (SRC-8.4,
-decision F1)."""
-
-NOTIFY_TAIL_FIRST_DAY = 4
-NOTIFY_TAIL_LAST_DAY = 10
-"""The late notifications' business days after opening (SRC-8.4)."""
-
-SAME_DAY_NOTIFY_GAP_SECONDS = 60
-"""A notification on the opening day comes at least this long after the case
-opened, so it always follows it."""
-
-ACCEPT_FIRST_DAY = 2
-ACCEPT_LAST_DAY = 15
-"""Days from notification to the merchant's acceptance (SRC-8.7)."""
-
 EVIDENCE_FIRST_DAY = 3
 EVIDENCE_LAST_DAY = 25
 """Days from notification to the merchant's evidence (SRC-8.5)."""
@@ -126,9 +100,6 @@ LATE_EVIDENCE_FIRST_DAY = 24
 """The first day after the chargeback that late evidence arrives: from there,
 at most 4 business days remain before the deadline, too few for the analyst's
 1 to 5 (SRC-8.9)."""
-
-SUBMIT_LAST_BUSINESS_DAY = 5
-"""The analyst submits 1 to this many business days after the evidence (SRC-8.6)."""
 
 RULING_FIRST_DAY = 20
 RULING_LAST_DAY = 45
@@ -172,12 +143,9 @@ _DISPUTE_INPUT_COLUMN_TYPES = {
 
 _PATH_COLUMN = "round_path"
 _RECEIVED_DATE_COLUMN = "received_date"
-_NOTIFIED_DATE_COLUMN = "notified_date"
 _EVIDENCE_DATE_COLUMN = "evidence_date"
-_SUBMITTED_DATE_COLUMN = "submitted_date"
-"""Temporary columns of the steps."""
-
-_WORKING_DAY_SECONDS = WORKING_HOURS_END_SECONDS - WORKING_HOURS_START_SECONDS
+"""Temporary columns of the steps; `CaseStepScheduler` adds the notified and
+submitted dates."""
 
 
 class DisputeRoundBuilder:
@@ -216,6 +184,7 @@ class DisputeRoundBuilder:
         self._auto_accept_limit = auto_accept_limit
         self._calendar = calendar
         self._random_values = RandomValueGenerator(scenario)
+        self._steps = CaseStepScheduler(self._random_values, calendar, "")
         self._id_factory = IdFactory()
 
     def build_first_rounds(self, disputes: DataFrame) -> DataFrame:
@@ -279,9 +248,10 @@ class DisputeRoundBuilder:
         outcome = F.col("outcome")
         is_fought = outcome.isin(WON_OUTCOME, LOST_OUTCOME)
         win_rate = look_up_value("reason_category", WIN_RATE_BY_CATEGORY, "win rate")
-        received_date = _get_eastern_date_or_null(F.col("opened_ts"))
+        received_date = self._calendar.get_eastern_date_or_null(F.col("opened_ts"))
         evidence_days = F.datediff(
-            _get_eastern_date_or_null(F.col("evidence_received_ts")), received_date
+            self._calendar.get_eastern_date_or_null(F.col("evidence_received_ts")),
+            received_date,
         )
         totals = (
             disputes.select(*_DISPUTE_INPUT_COLUMN_TYPES)
@@ -319,7 +289,9 @@ class DisputeRoundBuilder:
                 F.count(
                     F.when(is_fought & (evidence_days > EVIDENCE_LIMIT_DAYS), True)
                 ).alias("late_fought_evidence"),
-                F.count(F.when(self._is_out_of_order(), True)).alias("out_of_order"),
+                F.count(F.when(is_round_out_of_order(self._calendar), True)).alias(
+                    "out_of_order"
+                ),
                 *[
                     F.count(
                         F.when(is_fought & (F.col("reason_category") == category), True)
@@ -535,39 +507,7 @@ class DisputeRoundBuilder:
         is_notified = (F.col(_PATH_COLUMN) != AUTO_ACCEPTED_OUTCOME) & (
             F.coalesce(F.col("stall_step"), F.lit("")) != NEVER_NOTIFIED_STEP
         )
-        usual_delay = self._random_values.choose_weighted(
-            "dispute_id", "notify_delay", NOTIFY_DELAY_SHARES
-        ).cast("int")
-        tail_delay = self._random_values.draw_integer(
-            "dispute_id", "notify_tail_delay", NOTIFY_TAIL_FIRST_DAY, NOTIFY_TAIL_LAST_DAY
-        )
-        is_tail = (
-            self._random_values.draw_uniform("dispute_id", "notify_tail")
-            < NOTIFY_TAIL_SHARE
-        )
-        delay_days = F.when(is_tail, tail_delay).otherwise(usual_delay)
-        opened_date = self._calendar.get_eastern_date(F.col("case_opened_ts"))
-        notified_date = self._calendar.add_business_days(opened_date, delay_days)
-        opened_seconds = self._calendar.get_eastern_seconds_after_midnight(
-            F.col("case_opened_ts")
-        )
-        earliest_share = (
-            opened_seconds + SAME_DAY_NOTIFY_GAP_SECONDS - WORKING_HOURS_START_SECONDS
-        ) / _WORKING_DAY_SECONDS
-        time_share = self._random_values.draw_uniform("dispute_id", "notify_time")
-        day_share = F.when(
-            notified_date == opened_date,
-            earliest_share + (1 - earliest_share) * time_share,
-        ).otherwise(time_share)
-        return disputes.withColumn(
-            _NOTIFIED_DATE_COLUMN, F.when(is_notified, notified_date)
-        ).withColumn(
-            "merchant_notified_ts",
-            F.when(
-                is_notified,
-                self._calendar.place_in_working_hours(notified_date, day_share),
-            ),
-        )
+        return self._steps.add_notified(disputes, is_notified, "case_opened_ts")
 
     def _add_merchant_accepted(self, disputes: DataFrame) -> DataFrame:
         """Add when the merchant accepts the dispute (SRC-8.7, SRC-8.10).
@@ -583,23 +523,8 @@ class DisputeRoundBuilder:
         Returns:
             `disputes` with `merchant_accepted_ts`.
         """
-        notified_date = F.col(_NOTIFIED_DATE_COLUMN)
-        last_day = F.least(
-            F.lit(ACCEPT_LAST_DAY), F.datediff(F.col("respond_by"), notified_date)
-        )
-        delay_days = self._draw_day_in_range(
-            "accept_delay", F.lit(ACCEPT_FIRST_DAY), last_day
-        )
-        drawn_date = F.date_add(notified_date, delay_days)
-        accepted_date = self._calendar.roll_to_business_day_within(
-            drawn_date, F.date_add(notified_date, last_day)
-        )
-        accepted_ts = self._calendar.place_in_working_hours(
-            accepted_date, self._random_values.draw_uniform("dispute_id", "accept_time")
-        )
-        return disputes.withColumn(
-            "merchant_accepted_ts",
-            F.when(F.col(_PATH_COLUMN) == MERCHANT_ACCEPTED_OUTCOME, accepted_ts),
+        return self._steps.add_merchant_accepted(
+            disputes, F.col(_PATH_COLUMN) == MERCHANT_ACCEPTED_OUTCOME
         )
 
     def _add_evidence(self, disputes: DataFrame) -> DataFrame:
@@ -622,7 +547,7 @@ class DisputeRoundBuilder:
             the temporary submitted date.
         """
         received_date = F.col(_RECEIVED_DATE_COLUMN)
-        notified_date = F.col(_NOTIFIED_DATE_COLUMN)
+        notified_date = F.col(NOTIFIED_DATE_COLUMN)
         is_fought = F.col(_PATH_COLUMN) == FOUGHT_PATH
         is_late_evidence = F.col("stall_step") == LATE_EVIDENCE_STEP
         is_after_limit = (
@@ -643,7 +568,7 @@ class DisputeRoundBuilder:
         last_date = F.when(is_late_evidence, late_last_date).otherwise(fought_last_date)
         drawn_date = F.date_add(
             first_date,
-            self._draw_day_in_range(
+            self._steps.draw_day_in_range(
                 "evidence_day", F.lit(0), F.datediff(last_date, first_date)
             ),
         )
@@ -654,44 +579,19 @@ class DisputeRoundBuilder:
             is_late_evidence & (rolled_date < late_first_date),
             self._calendar.roll_to_business_day(drawn_date),
         ).otherwise(rolled_date)
-        days_left = self._calendar.count_business_days(
-            F.col(_EVIDENCE_DATE_COLUMN), F.col("respond_by")
-        )
-        submit_days = self._draw_day_in_range(
-            "submit_delay",
-            F.lit(1),
-            F.least(F.lit(SUBMIT_LAST_BUSINESS_DAY), days_left),
-        )
-        submitted_date = self._calendar.add_business_days(
-            F.col(_EVIDENCE_DATE_COLUMN), submit_days
-        )
-        return (
-            disputes.withColumn(
-                _EVIDENCE_DATE_COLUMN,
-                F.when(is_fought | is_late_evidence, evidence_date),
-            )
-            .withColumn(
-                "evidence_received_ts",
-                F.when(
-                    F.col(_EVIDENCE_DATE_COLUMN).isNotNull(),
-                    self._calendar.place_in_working_hours(
-                        F.col(_EVIDENCE_DATE_COLUMN),
-                        self._random_values.draw_uniform("dispute_id", "evidence_time"),
-                    ),
+        with_evidence = disputes.withColumn(
+            _EVIDENCE_DATE_COLUMN, F.when(is_fought | is_late_evidence, evidence_date)
+        ).withColumn(
+            "evidence_received_ts",
+            F.when(
+                F.col(_EVIDENCE_DATE_COLUMN).isNotNull(),
+                self._calendar.place_in_working_hours(
+                    F.col(_EVIDENCE_DATE_COLUMN),
+                    self._random_values.draw_uniform("dispute_id", "evidence_time"),
                 ),
-            )
-            .withColumn(_SUBMITTED_DATE_COLUMN, F.when(is_fought, submitted_date))
-            .withColumn(
-                "evidence_submitted_ts",
-                F.when(
-                    is_fought,
-                    self._calendar.place_in_working_hours(
-                        F.col(_SUBMITTED_DATE_COLUMN),
-                        self._random_values.draw_uniform("dispute_id", "submit_time"),
-                    ),
-                ),
-            )
+            ),
         )
+        return self._steps.add_submission(with_evidence, is_fought, _EVIDENCE_DATE_COLUMN)
 
     def _add_ruling(self, disputes: DataFrame) -> DataFrame:
         """Add the network's ruling on a fought dispute (SRC-6.9, SRC-6.10).
@@ -711,15 +611,6 @@ class DisputeRoundBuilder:
         is_fought = F.col(_PATH_COLUMN) == FOUGHT_PATH
         win_rate = look_up_value("reason_category", WIN_RATE_BY_CATEGORY, "win rate")
         is_won = self._random_values.draw_uniform("dispute_id", "ruling") < win_rate
-        ruling_days = self._random_values.draw_integer(
-            "dispute_id", "ruling_delay", RULING_FIRST_DAY, RULING_LAST_DAY
-        )
-        ruling_date = self._calendar.roll_to_business_day(
-            F.date_add(F.col(_SUBMITTED_DATE_COLUMN), ruling_days.cast("int"))
-        )
-        batch_number = self._random_values.draw_integer(
-            "dispute_id", "ruling_batch", 0, len(DISPUTE_BATCH_HOURS) - 1
-        )
         outcome = F.when(
             is_fought, F.when(is_won, F.lit(WON_OUTCOME)).otherwise(F.lit(LOST_OUTCOME))
         ).otherwise(F.col(_PATH_COLUMN))
@@ -728,7 +619,7 @@ class DisputeRoundBuilder:
             disputes.withColumn("outcome", outcome)
             .withColumn(
                 "ruling_ts",
-                F.when(is_fought, build_dispute_batch_ts(ruling_date, batch_number)),
+                self._steps.build_ruling_ts(RULING_FIRST_DAY, RULING_LAST_DAY),
             )
             .withColumn(
                 "returned_amount",
@@ -740,76 +631,3 @@ class DisputeRoundBuilder:
             .withColumn("opened_ts", F.col("received_ts"))
             .withColumn("round_amount", F.col("dispute_amount"))
         )
-
-    def _draw_day_in_range(
-        self, salt: str, first_day: Column, last_day: Column
-    ) -> Column:
-        """Draw a whole number from `first_day` to `last_day`, each equally likely.
-
-        Args:
-            salt: A label naming the choice.
-            first_day: Column of the smallest values.
-            last_day: Column of the largest values, at least `first_day`.
-
-        Returns:
-            An `int` column expression.
-        """
-        unit_value = self._random_values.draw_uniform("dispute_id", salt)
-        return (first_day + F.floor(unit_value * (last_day - first_day + 1))).cast("int")
-
-    def _is_out_of_order(self) -> Column:
-        """Check whether a round breaks the order, hours or deadline of its steps.
-
-        Returns:
-            A `boolean` column expression: true when a step comes before the
-            one it follows, an analyst or merchant step is outside working
-            hours, or a step that must meet the deadline is after `respond_by`.
-            Missing steps are not checked.
-        """
-        get_date = _get_eastern_date_or_null
-        working_steps = (
-            "merchant_notified_ts",
-            "evidence_received_ts",
-            "evidence_submitted_ts",
-            "merchant_accepted_ts",
-        )
-        out_of_hours = [
-            F.when(
-                F.col(step).isNotNull(),
-                ~self._calendar.is_in_working_hours(F.col(step)),
-            )
-            for step in working_steps
-        ]
-        breaks = [
-            F.col("case_opened_ts") < F.col("opened_ts"),
-            F.col("case_opened_ts")
-            > F.col("opened_ts") + F.expr(f"INTERVAL {CASE_OPENED_MAX_SECONDS} SECONDS"),
-            F.col("auto_accepted_ts") != F.col("case_opened_ts"),
-            F.col("merchant_notified_ts") <= F.col("case_opened_ts"),
-            F.col("evidence_received_ts") <= F.col("merchant_notified_ts"),
-            F.col("evidence_submitted_ts") <= F.col("evidence_received_ts"),
-            get_date(F.col("evidence_submitted_ts")) > F.col("respond_by"),
-            F.col("merchant_accepted_ts") <= F.col("merchant_notified_ts"),
-            get_date(F.col("merchant_accepted_ts")) > F.col("respond_by"),
-            F.col("ruling_ts") <= F.col("evidence_submitted_ts"),
-            *out_of_hours,
-        ]
-        is_broken = F.lit(False)
-        for broken in breaks:
-            is_broken = is_broken | F.coalesce(broken, F.lit(False))
-        return is_broken
-
-
-def _get_eastern_date_or_null(timestamp: Column) -> Column:
-    """Get the US Eastern date of a UTC timestamp, null for a missing step.
-
-    `BusinessCalendar.get_eastern_date` stops the job on a null, but the report
-    reads steps that many rounds don't have.
-
-    Args:
-        timestamp: Column of UTC timestamps, some null.
-
-    Returns:
-        A `date` column expression.
-    """
-    return F.to_date(F.from_utc_timestamp(timestamp, EASTERN_TIME_ZONE))

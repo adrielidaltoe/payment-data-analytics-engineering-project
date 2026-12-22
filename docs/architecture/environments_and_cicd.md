@@ -64,7 +64,7 @@ Steps run from cheapest to most expensive; each runs only if the previous one pa
 | # | Step | Runs when |
 | --- | --- | --- |
 | 1 | `ruff check`, `ruff format --check`, `mypy` and `sqlfluff lint dbt` | Always |
-| 2 | `pytest` | Always |
+| 2 | `pytest`, in two processes: the business rules tests apart from the rest (see README, Checks) | Always |
 | 3 | `databricks bundle validate -t dev` and `-t prod` | The pull request comes from this repository (forks get no secrets) |
 | 4 | `dbt deps` and `dbt build` against `corvella_dev` | Same, and the pull request changes `dbt/` |
 
