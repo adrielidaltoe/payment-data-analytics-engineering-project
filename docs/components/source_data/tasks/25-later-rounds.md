@@ -1,6 +1,6 @@
 # Task 25: Pre-arbitration and arbitration
 
-**Status:** in progress · [Plan](../plan.md)
+**Status:** done · **PR:** [#57](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/57) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -293,3 +293,16 @@ Approved 2026-12-22:
 | The arbitration pick averaged the amounts as doubles, whose sum depends on the partition order, so a dispute on the threshold could flip between runs (SRC-C.4) | Fixed (approved): the mean is taken on the DECIMAL amounts, which Spark sums exactly, and cast to double after |
 
 A second `/code-review` on 2026-12-22, after decision F (the two test runs, the CI, README and `pyproject.toml` changes), found no important findings.
+
+## Result
+
+- **Code:**
+  - `PreArbitrationBuilder` and `ArbitrationBuilder` in `business_rules/later_rounds.py`, on a shared abstract base `LaterRoundBuilder` (template method, decision E1): the `dispute_rounds` table's later rounds. The pre-arbitration picks 15% of the won first rounds, draws the merchant's acceptance and runs the first round's case (decision A1); the arbitration picks lost pre-arbitrations with a chance growing with the amount (decision C1). Both rule 50% won and write their own report. The caller saves or caches the pre-arbitrations between the two (decision E).
+  - `CaseStepScheduler` in `business_rules/case_steps.py`: the step timing shared with the first round, with a salt prefix per stage (decision D1); `dispute_rounds.py` uses it and generates the same data.
+  - `BusinessCalendar.get_eastern_date_or_null`.
+- **Spec:** SRC-6.1's `amount`, SRC-6.11, SRC-6.12, SRC-10.3 and SRC-10.4 updated for the money rules (decisions B2 and B3); new SRC-8.11. **Plan:** `case_steps.py` and `later_rounds.py` in the code layout; task 25b added; task 25 ticked.
+- **Tooling (decision F1):** the tests run in two pytest processes, `tests/generator/business_rules` apart from the rest, the second with `--cov-append`. CI, the README's Checks, `environments_and_cicd.md` and `pyproject.toml` (`show_missing` in `[tool.coverage.report]`) changed with it.
+- **Reports:** the test month has too few won first rounds for later rounds, so the shares are tested on 200,000 hand-made first rounds; the reports' lines are in "What will be built".
+- **Tests:** 838 pass in CI (564 + 274 in the two runs; lint and unit tests, bundle validate and dbt build), with 99% line coverage (two lines not covered). ruff, mypy and sqlfluff are clean. The rule coverage command finds tests for SRC-6.8, SRC-6.11, SRC-6.12, SRC-8.8, SRC-8.10, SRC-8.11 and SRC-C.4, and there are no unknown IDs.
+- **`/code-review`:** two important findings, both fixed; a second review after decision F found nothing (see Code review).
+- **Not yet:** smaller case step expressions (task 25b); the notifications (task 26); the case actions file (task 27); the balances with the B2/B3 money rules (task 28); saving each stage (task 29).
