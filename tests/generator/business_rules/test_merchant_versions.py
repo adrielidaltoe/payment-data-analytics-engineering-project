@@ -1,5 +1,5 @@
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -173,22 +173,22 @@ def build_versions(
 
 @pytest.fixture(scope="module")
 def changes(
-    spark: SparkSession, merchant_categories: tuple[MerchantCategory, ...]
-) -> Iterator[DataFrame]:
-    """Build the spec scenario's changes once, kept in memory for the module."""
-    built_changes = build_changes(spark, SPEC_SCENARIO, merchant_categories).cache()
-    yield built_changes
-    built_changes.unpersist()
+    spark: SparkSession,
+    merchant_categories: tuple[MerchantCategory, ...],
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the spec scenario's changes once, saved for the module."""
+    return save_table(build_changes(spark, SPEC_SCENARIO, merchant_categories))
 
 
 @pytest.fixture(scope="module")
 def versions(
-    version_builder: MerchantVersionBuilder, changes: DataFrame
-) -> Iterator[DataFrame]:
-    """Build the spec scenario's versions once, kept in memory for the module."""
-    built_versions = version_builder.build_versions(changes).cache()
-    yield built_versions
-    built_versions.unpersist()
+    version_builder: MerchantVersionBuilder,
+    changes: DataFrame,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the spec scenario's versions once, saved for the module."""
+    return save_table(version_builder.build_versions(changes))
 
 
 @pytest.fixture(scope="module")

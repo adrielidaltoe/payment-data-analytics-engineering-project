@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -495,11 +496,12 @@ class TestDisputeRoundBuilder:
         self,
         spark: SparkSession,
         month_round_builder: DisputeRoundBuilder,
+        save_table: Callable[[DataFrame], DataFrame],
     ) -> None:
         """SRC-8.6: a round whose evidence is submitted before it arrived stops
         the run."""
-        disputes = make_disputes(spark, 200).cache()
-        rounds = month_round_builder.build_first_rounds(disputes).cache()
+        disputes = save_table(make_disputes(spark, 200))
+        rounds = save_table(month_round_builder.build_first_rounds(disputes))
         broken_id = (
             rounds.where(F.col("evidence_submitted_ts").isNotNull())
             .orderBy("dispute_id")
@@ -520,8 +522,9 @@ class TestDisputeRoundBuilder:
         self,
         spark: SparkSession,
         month_round_builder: DisputeRoundBuilder,
+        save_table: Callable[[DataFrame], DataFrame],
     ) -> None:
-        disputes = make_disputes(spark, 20).cache()
+        disputes = save_table(make_disputes(spark, 20))
         rounds = month_round_builder.build_first_rounds(disputes).where(
             F.col("dispute_id") != "dsp_0"
         )

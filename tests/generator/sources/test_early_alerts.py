@@ -1,6 +1,6 @@
 import json
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -108,12 +108,12 @@ def alerts_source(
 
 @pytest.fixture(scope="module")
 def month_source_table(
-    alerts_source: EarlyAlertsSource, month_alerts: DataFrame
-) -> Iterator[DataFrame]:
-    """Build the hand-made month's early alerts source table once, kept in memory."""
-    source_table = alerts_source.build_source_table({"alerts": month_alerts}).cache()
-    yield source_table
-    source_table.unpersist()
+    alerts_source: EarlyAlertsSource,
+    month_alerts: DataFrame,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the hand-made month's early alerts source table once, saved."""
+    return save_table(alerts_source.build_source_table({"alerts": month_alerts}))
 
 
 @pytest.fixture(scope="module")

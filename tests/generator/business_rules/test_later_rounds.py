@@ -1,5 +1,5 @@
 import math
-from collections.abc import Iterator
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -242,33 +242,33 @@ def arbitration_builder(
 
 
 @pytest.fixture(scope="module")
-def many_first_rounds(spark: SparkSession) -> Iterator[DataFrame]:
-    """Return 200,000 hand-made won first rounds of $50 and $500 in turn, cached."""
-    first_rounds = make_first_rounds(
-        spark, 200_000, amounts=(SMALL_AMOUNT, LARGE_AMOUNT)
-    ).cache()
-    yield first_rounds
-    first_rounds.unpersist()
+def many_first_rounds(
+    spark: SparkSession, save_table: Callable[[DataFrame], DataFrame]
+) -> DataFrame:
+    """Return 200,000 hand-made won first rounds of $50 and $500 in turn, saved."""
+    return save_table(
+        make_first_rounds(spark, 200_000, amounts=(SMALL_AMOUNT, LARGE_AMOUNT))
+    )
 
 
 @pytest.fixture(scope="module")
 def many_pre_arbitrations_table(
-    pre_arbitration_builder: PreArbitrationBuilder, many_first_rounds: DataFrame
-) -> Iterator[DataFrame]:
-    """Return the pre-arbitrations of the 200,000 won first rounds, cached."""
-    pre_arbitrations = pre_arbitration_builder.build_rounds(many_first_rounds).cache()
-    yield pre_arbitrations
-    pre_arbitrations.unpersist()
+    pre_arbitration_builder: PreArbitrationBuilder,
+    many_first_rounds: DataFrame,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Return the pre-arbitrations of the 200,000 won first rounds, saved."""
+    return save_table(pre_arbitration_builder.build_rounds(many_first_rounds))
 
 
 @pytest.fixture(scope="module")
 def many_arbitrations_table(
-    arbitration_builder: ArbitrationBuilder, many_pre_arbitrations_table: DataFrame
-) -> Iterator[DataFrame]:
-    """Return the arbitrations of those pre-arbitrations, cached."""
-    arbitrations = arbitration_builder.build_rounds(many_pre_arbitrations_table).cache()
-    yield arbitrations
-    arbitrations.unpersist()
+    arbitration_builder: ArbitrationBuilder,
+    many_pre_arbitrations_table: DataFrame,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Return the arbitrations of those pre-arbitrations, saved."""
+    return save_table(arbitration_builder.build_rounds(many_pre_arbitrations_table))
 
 
 @pytest.fixture(scope="module")
@@ -285,12 +285,12 @@ def arbitrations(many_arbitrations_table: DataFrame) -> list[dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def month_pre_arbitrations(
-    pre_arbitration_builder: PreArbitrationBuilder, month_first_rounds: DataFrame
-) -> Iterator[DataFrame]:
-    """Return the pre-arbitrations of the hand-made month, cached."""
-    pre_arbitrations = pre_arbitration_builder.build_rounds(month_first_rounds).cache()
-    yield pre_arbitrations
-    pre_arbitrations.unpersist()
+    pre_arbitration_builder: PreArbitrationBuilder,
+    month_first_rounds: DataFrame,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Return the pre-arbitrations of the hand-made month, saved."""
+    return save_table(pre_arbitration_builder.build_rounds(month_first_rounds))
 
 
 class TestPreArbitrationBuilder:

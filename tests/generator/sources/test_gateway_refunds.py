@@ -1,5 +1,5 @@
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -131,14 +131,12 @@ def exact_source(
 
 @pytest.fixture(scope="module")
 def month_source_table(
-    refunds_source: GatewayRefundsSource, month_all_refunds: DataFrame
-) -> Iterator[DataFrame]:
-    """Build the hand-made month's refunds source table once, kept in memory."""
-    source_table = refunds_source.build_source_table(
-        {"refunds": month_all_refunds}
-    ).cache()
-    yield source_table
-    source_table.unpersist()
+    refunds_source: GatewayRefundsSource,
+    month_all_refunds: DataFrame,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the hand-made month's refunds source table once, saved."""
+    return save_table(refunds_source.build_source_table({"refunds": month_all_refunds}))
 
 
 class TestGatewayRefundsSource:

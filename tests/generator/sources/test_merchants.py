@@ -1,6 +1,6 @@
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -133,15 +133,18 @@ def merchants_source(calendar: BusinessCalendar) -> MerchantsSource:
 
 @pytest.fixture(scope="module")
 def spec_versions(
-    spark: SparkSession, calendar: BusinessCalendar, repository_root: Path
-) -> Iterator[DataFrame]:
-    """Build the spec run's versions once, drifts included, kept in memory."""
+    spark: SparkSession,
+    calendar: BusinessCalendar,
+    repository_root: Path,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the spec run's versions once, drifts included, saved."""
     seed_reader = SeedReader(repository_root / "dbt" / "seeds")
     merchant_categories = seed_reader.get_merchant_categories()
     population = MerchantPopulation(SPEC_SCENARIO, merchant_categories)
     merchants = population.build_merchants(spark)
     timeline = MerchantTimeline(SPEC_SCENARIO, calendar, merchant_categories)
-    merchant_plans = timeline.build_merchant_plans(merchants).cache()
+    merchant_plans = save_table(timeline.build_merchant_plans(merchants))
     drift = MerchantDrift(
         SPEC_SCENARIO,
         calendar,
@@ -152,24 +155,21 @@ def spec_versions(
     changes = drift.apply_drifts(
         timeline.build_changes(merchant_plans), drift.build_drift_plans(merchant_plans)
     )
-    versions = (
-        MerchantVersionBuilder(SPEC_SCENARIO, calendar).build_versions(changes).cache()
+    return save_table(
+        MerchantVersionBuilder(SPEC_SCENARIO, calendar).build_versions(changes)
     )
-    yield versions
-    versions.unpersist()
-    merchant_plans.unpersist()
 
 
 @pytest.fixture(scope="module")
 def spec_source_table(
-    merchants_source: MerchantsSource, spec_versions: DataFrame
-) -> Iterator[DataFrame]:
-    """Build the spec run's source table once, kept in memory."""
-    source_table = merchants_source.build_source_table(
-        {"merchant_versions": spec_versions}
-    ).cache()
-    yield source_table
-    source_table.unpersist()
+    merchants_source: MerchantsSource,
+    spec_versions: DataFrame,
+    save_table: Callable[[DataFrame], DataFrame],
+) -> DataFrame:
+    """Build the spec run's source table once, saved."""
+    return save_table(
+        merchants_source.build_source_table({"merchant_versions": spec_versions})
+    )
 
 
 class TestMerchantsSource:
