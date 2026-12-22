@@ -1,6 +1,6 @@
 # Task 25b: Checkpoint the shared test tables
 
-**Status:** in progress · [Plan](../plan.md)
+**Status:** done · **PR:** [#58](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/58) · [Plan](../plan.md)
 
 ## Why this task is needed
 
@@ -196,3 +196,11 @@ The heap was taken with the class histogram probe, in a temporary test file run 
 ## Code review
 
 `/code-review` on the branch's diff (the new files included), 2026-12-22: no important findings.
+
+## Result
+
+- **Code (tests only):** the `save_table` session fixture in `tests/generator/conftest.py` saves a table with `localCheckpoint()` (decision A2). The conftest's 8 month tables and the module fixtures of 11 test files use it instead of `cache()` and `unpersist()`; two report tests in `test_dispute_rounds.py` no longer leak cached tables. Two tests keep `cache()` on purpose (decision E1). `tests/generator/test_conftest.py` tests the fixture.
+- **Tooling:** one pytest process again in CI, the README's Checks and `environments_and_cicd.md`; `pyproject.toml` keeps `show_missing` (decision C1). **Plan:** task 25b renamed and ticked; smaller case step expressions stay an option for later (decision D1).
+- **Tests:** 840 pass in CI in one process, in 6 minutes (12 minutes in the two runs of task 25), with 99% line coverage (two lines not covered); lint and unit tests, bundle validate and dbt build. Locally, two runs in a row passed in 12 minutes each, and the heap after `test_later_rounds.py` fell from 808–867 MB to 298 MB (see Measurements). ruff, mypy and sqlfluff are clean; the rule coverage command prints the same untested rules as after task 25, all for later tasks, and no unknown IDs.
+- **`/code-review`:** no important findings.
+- **Not yet:** smaller case step expressions, only if planning time on Databricks or task 25's caching between stages becomes a problem.
