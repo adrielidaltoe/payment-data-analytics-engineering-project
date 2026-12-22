@@ -85,9 +85,14 @@ convention = "google"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# Every run prints line coverage of src/corvella, with the lines no test ran.
-# There is no minimum: for PySpark code, a line that ran isn't a rule that was
-# tested (see README, Checks).
+# Every run prints line coverage of src/corvella, with the lines no test ran
+# (show_missing below). There is no minimum: for PySpark code, a line that ran
+# isn't a rule that was tested (see README, Checks). The report options are
+# left to the command line, so that the first of the two test runs can turn
+# the report off with an empty --cov-report= (task 25, decision F).
 # importlib: test files in different folders may share a name, as
 # business_rules/test_merchants.py and sources/test_merchants.py do.
-addopts = "-ra --import-mode=importlib --cov=corvella --cov-report=term-missing"
+addopts = "-ra --import-mode=importlib --cov=corvella"
+
+[tool.coverage.report]
+show_missing = true
