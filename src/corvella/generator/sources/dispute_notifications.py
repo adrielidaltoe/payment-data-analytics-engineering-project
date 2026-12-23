@@ -26,6 +26,7 @@ from pyspark.sql.types import (
 )
 
 from corvella.generator.arrival_policy import ArrivalPolicy
+from corvella.generator.business_rules.dispute_round_input import join_rounds_to_disputes
 from corvella.generator.business_rules.dispute_rounds import (
     DISPUTE_ROUND_COLUMN_TYPES,
     FIRST_CHARGEBACK_STAGE,
@@ -55,7 +56,6 @@ from corvella.generator.core.random_value_generator import RandomValueGenerator
 from corvella.generator.data_traps import DataQualityTrap
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
-from corvella.generator.sources.dispute_round_input import join_rounds_to_disputes
 from corvella.generator.writers import ARRIVAL_COLUMN, FileWriter
 
 RECEIVED_TIME_COLUMN = "received_ts"

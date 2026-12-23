@@ -1,7 +1,14 @@
+from decimal import Decimal
+
 import pyspark.sql.functions as F
 from pyspark.sql import Column, DataFrame, SparkSession
 
-from corvella.generator.core.columns import evaluate_once, map_values
+from corvella.generator.core.columns import (
+    MONEY_TYPE,
+    evaluate_once,
+    map_values,
+    round_to_cent,
+)
 
 
 def build_names(spark: SparkSession) -> DataFrame:
@@ -66,3 +73,23 @@ class TestMapValues:
         ).collect()
 
         assert [row[0] for row in rows] == [0, 10, None, None]
+
+
+class TestRoundToCent:
+    """Tests of round_to_cent."""
+
+    def test_round_to_cent_half_up_to_money_type(self, spark: SparkSession) -> None:
+        """SRC-C.7: amounts round half up to the cent, as `decimal(18,2)`."""
+        amounts = spark.createDataFrame(
+            [(Decimal("0.425"),), (Decimal("0.424"),), (Decimal("-0.425"),)],
+            "amount decimal(10,3)",
+        )
+
+        rounded = amounts.select(round_to_cent(F.col("amount")).alias("rounded"))
+
+        assert rounded.schema["rounded"].dataType == MONEY_TYPE
+        assert [row["rounded"] for row in rounded.collect()] == [
+            Decimal("0.43"),
+            Decimal("0.42"),
+            Decimal("-0.43"),
+        ]

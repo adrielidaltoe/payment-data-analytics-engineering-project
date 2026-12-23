@@ -375,7 +375,7 @@ Corvella Pay's own record of how each dispute was handled. When a chargeback not
 
 ## Source 10: Merchant balances (internal ledger)
 
-**SRC-10.1 Grain.** End-of-day balance per merchant, for every merchant that is active or still has money held.
+**SRC-10.1 Grain.** End-of-day balance per merchant, from `start_date`, for every day the merchant is active or suspended, still has money held, or wrote off a loss, and on the first day a closed merchant holds nothing, with zero balances, so its last row shows the money is gone. The ledger itself starts at `payments_start`, so the first day's balances include the warm-up's sales.
 
 **SRC-10.2 Columns.** Every row has exactly the columns below, with their types, nulls and allowed values.
 
@@ -391,8 +391,8 @@ Corvella Pay's own record of how each dispute was handled. When a chargeback not
 
 - **SRC-10.3 Credits:** settled sales minus Corvella Pay's fees (2.9% + $0.30 card-not-present, 2.6% + $0.10 card-present), and amounts recovered on a won first chargeback or a won arbitration. A won pre-arbitration moves no money: the merchant simply keeps it.
 - **SRC-10.4 Debits:** refunds; on each chargeback, the disputed amount plus the dispute fee from the policy seed. A pre-arbitration or arbitration notice moves no money. When the merchant accepts or loses a pre-arbitration, its amount is debited again on that date, with no new fee. A lost arbitration moves no money, since its pre-arbitration's loss already debited it.
-- **SRC-10.5 Payouts:** each business day, a positive available balance is paid out, minus the reserve contribution (the reserve rate times that day's settled sales). Payouts are not a source file; they only move the balance.
-- **SRC-10.6 Reserve release:** reserve contributions are released into the available balance after 90 days.
+- **SRC-10.5 Payouts:** at the start of each business day, a positive available balance from the day before is paid out. The reserve contribution (the reserve rate times that day's settled sales) moves from the available balance to the reserve on the day the sales settle. Payouts are not a source file; they only move the balance.
+- **SRC-10.6 Reserve release:** each reserve contribution is released into the available balance after 90 days, or what is left of the reserve if losses have used it.
 - **SRC-10.7 Losses:** when a merchant's available balance is negative and it is suspended or closed, the reserve covers it first. Any remainder is written off that day in `written_off_amount`, and the available balance goes back to 0.
 
 ## Behaviors the generator must build in

@@ -21,6 +21,7 @@ from corvella.generator.business_rules.payment_path_format import (
 from corvella.generator.business_rules.payments import PAYMENT_COLUMN_TYPES
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.core.checks import check_column_types
+from corvella.generator.core.columns import round_to_cent
 from corvella.generator.core.count_report import CountReport, build_share_count_check
 from corvella.generator.core.identifiers import SEQUENCE_NUMBER_COLUMN, IdFactory
 from corvella.generator.core.random_value_generator import RandomValueGenerator
@@ -214,21 +215,19 @@ class SettlementBuilder:
         for card_type, (rate, fixed_fee) in INTERCHANGE_BY_CARD_TYPE.items():
             interchange_fee = F.when(
                 F.col("card_type") == card_type,
-                _round_to_cent(gross_amount * F.lit(rate) + F.lit(fixed_fee)),
+                round_to_cent(gross_amount * F.lit(rate) + F.lit(fixed_fee)),
             ).otherwise(interchange_fee)
         is_settled = _is_settled()
         return (
             payments.withColumn("interchange_fee", F.when(is_settled, interchange_fee))
             .withColumn(
                 "network_fee",
-                F.when(
-                    is_settled, _round_to_cent(gross_amount * F.lit(NETWORK_FEE_RATE))
-                ),
+                F.when(is_settled, round_to_cent(gross_amount * F.lit(NETWORK_FEE_RATE))),
             )
             .withColumn(
                 "acquirer_fee",
                 F.when(
-                    is_settled, _round_to_cent(gross_amount * F.lit(ACQUIRER_FEE_RATE))
+                    is_settled, round_to_cent(gross_amount * F.lit(ACQUIRER_FEE_RATE))
                 ),
             )
             .withColumn(
@@ -279,15 +278,3 @@ def _is_settled() -> Column:
         A `boolean` column expression.
     """
     return F.col("path") == PaymentPath.CAPTURED
-
-
-def _round_to_cent(amount: Column) -> Column:
-    """Round a DECIMAL amount half up to the cent (SRC-5.4).
-
-    Args:
-        amount: A `decimal` column expression.
-
-    Returns:
-        A `decimal(18,2)` column expression.
-    """
-    return F.round(amount, 2).cast(_MONEY_TYPE)

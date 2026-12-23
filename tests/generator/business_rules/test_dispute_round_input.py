@@ -5,9 +5,9 @@ from pyspark.errors.exceptions.captured import SparkRuntimeException
 from pyspark.sql import DataFrame
 from pyspark.sql.types import DataType
 
+from corvella.generator.business_rules.dispute_round_input import join_rounds_to_disputes
 from corvella.generator.business_rules.dispute_rounds import DISPUTE_ROUND_COLUMN_TYPES
 from corvella.generator.business_rules.disputes import DISPUTE_COLUMN_TYPES
-from corvella.generator.sources.dispute_round_input import join_rounds_to_disputes
 
 ROUND_TYPES: dict[str, DataType] = {
     column_name: DISPUTE_ROUND_COLUMN_TYPES[column_name]

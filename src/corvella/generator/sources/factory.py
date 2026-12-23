@@ -44,6 +44,11 @@ from corvella.generator.sources.gateway_delivery_shares import (
 from corvella.generator.sources.gateway_refunds import GatewayRefundsSource
 from corvella.generator.sources.gateway_source import EVENT_TIME_COLUMN, GatewaySource
 from corvella.generator.sources.gateway_voids import GatewayVoidsSource
+from corvella.generator.sources.merchant_balances import (
+    BALANCE_DATE_COLUMN,
+    MERCHANT_BALANCES_ARRIVAL_HOUR,
+    MerchantBalancesSource,
+)
 from corvella.generator.sources.merchants import (
     EXTRACT_DATE_COLUMN,
     MERCHANTS_ARRIVAL_HOUR,
@@ -77,6 +82,31 @@ def build_merchants_source(
         scenario, calendar, "merchants", EXTRACT_DATE_COLUMN, MERCHANTS_ARRIVAL_HOUR
     )
     return MerchantsSource(arrival_policy, [], JsonLinesWriter())
+
+
+def build_merchant_balances_source(
+    scenario: GenerationScenario, calendar: BusinessCalendar
+) -> MerchantBalancesSource:
+    """Build the merchant balances source: next-day files at 06:00 UTC, no traps, CSV.
+
+    The ledger's daily file is never late, and the spec gives it no trap
+    (SRC-F.1).
+
+    Args:
+        scenario: The run's settings.
+        calendar: US Eastern business days and hours.
+
+    Returns:
+        The merchant balances source's generator.
+    """
+    arrival_policy = NextDayFiles(
+        scenario,
+        calendar,
+        "merchant_balances",
+        BALANCE_DATE_COLUMN,
+        MERCHANT_BALANCES_ARRIVAL_HOUR,
+    )
+    return MerchantBalancesSource(arrival_policy, [], CsvWriter())
 
 
 def build_early_alerts_source(
@@ -242,6 +272,7 @@ SOURCE_BUILDERS: dict[str, SourceBuilder] = {
     "gateway_captures": partial(build_gateway_source, GatewayCapturesSource),
     "gateway_refunds": partial(build_gateway_source, GatewayRefundsSource),
     "gateway_voids": partial(build_gateway_source, GatewayVoidsSource),
+    "merchant_balances": build_merchant_balances_source,
     "merchants": build_merchants_source,
     "settlement_files": build_settlement_source,
 }
