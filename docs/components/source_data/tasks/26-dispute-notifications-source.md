@@ -1,6 +1,6 @@
 # Task 26: Dispute notifications source (Source 6)
 
-**Status:** in progress · [Plan](../plan.md)
+**Status:** done · [Plan](../plan.md) · [PR #59](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/59)
 
 ## Why this task is needed
 
@@ -218,3 +218,15 @@ Approved 2026-12-23:
 ## Code review
 
 `/code-review` on the branch's diff (2026-12-23): no important findings. The input-validation tests have no rule-ID docstring, like those of earlier tasks (`test_identifiers.py`, `test_factory.py`); nothing changed.
+
+## Result
+
+- **Code:**
+  - `DisputeNotificationsSource` in `sources/dispute_notifications.py`: an opened notice for every round and a `dispute_won` or `dispute_lost` for each won or lost round, none for accepted or expired disputes; reason code and `respond_by` on opened notices, the cardholder's fake name and email on `chargeback_opened` (decision A1); network batches on business days with 0.5% resent; its report (decision C1). Registered in the factory.
+  - `IdFactory.build_slotted_id`, used by the notices, refunds and alert events, with the same refund and alert event IDs (decision B1). Notice IDs count from January 2000 (decision E1).
+  - `core/columns.py`'s `evaluate_once`, used by `NetworkBatchFiles.get_batch_time`, and the round check as a filter of its own: the plan of six hand-made disputes fell from 51 million to 180,000 characters (decision D1).
+- **Spec:** unchanged. **Plan:** `columns.py` in the code layout; task 26 ticked.
+- **Report:** the lines on the hand-made disputes are in `test_summarize_source_table_counts` and the PR.
+- **Tests:** 870 pass in CI in 8.5 minutes (lint and unit tests, bundle validate and dbt build), with 99% line coverage (the same two lines not covered, in `disputes.py` and `later_rounds.py`). ruff, mypy and sqlfluff are clean; the rule coverage command finds no untested rule of this task and no unknown IDs.
+- **`/code-review`:** no important findings (see Code review).
+- **Not yet:** the case actions file (task 27); the balances (task 28); saving each stage (task 29); linking a dispute to its sale (SRC-6.3) in the silver dbt models.
