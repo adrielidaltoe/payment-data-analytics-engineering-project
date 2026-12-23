@@ -1,6 +1,6 @@
 # Task 27: Case actions source (Source 8)
 
-**Status:** in progress · [Plan](../plan.md)
+**Status:** done · [Plan](../plan.md) · [PR #60](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/60)
 
 ## Why this task is needed
 
@@ -230,3 +230,16 @@ Approved 2026-12-23:
 ## Code review
 
 `/code-review` on the branch's diff (2026-12-23): no important findings. Nothing changed.
+
+## Result
+
+- **Code:**
+  - `CaseActionsSource` in `sources/case_actions.py`: one action for each step that happened, with its actor. Hourly files during working hours, 1% of them late; the job stops on an action outside working hours, a step a stage never has, or an analyst action without an analyst. Its report (decision E1). Registered in the factory.
+  - Action IDs with a fixed slot for each stage and step, 11 per dispute (decision A1), counted from `CHILD_ID_START_SEQUENCE_NUMBER` in `core/identifiers.py`, shared with the notices, whose IDs are unchanged (decision B1).
+  - `sources/dispute_round_input.py` (the rounds joined to their disputes) and `core/columns.py`'s `map_values`, shared with the notifications (decision C1).
+  - `LateFilePolicy.count_files`, shared with the gateway sources, whose reports are unchanged (decision D1).
+- **Spec:** unchanged. **Plan:** `columns.py` and `dispute_round_input.py` in the code layout; task 27 ticked.
+- **Report:** the lines on the hand-made disputes are in `test_summarize_source_table_counts` and the PR.
+- **Tests:** 902 pass in CI in 8.5 minutes (lint and unit tests, bundle validate and dbt build), with 99% line coverage (the same two lines not covered, in `disputes.py` and `later_rounds.py`). ruff, mypy and sqlfluff are clean; the rule coverage command finds every Source 8 rule tested and no unknown IDs.
+- **`/code-review`:** no important findings (see Code review).
+- **Not yet:** the balances (task 28); saving each stage (task 29); linking a dispute to its sale (SRC-6.3) in the silver dbt models.

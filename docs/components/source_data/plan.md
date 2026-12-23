@@ -208,7 +208,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 - [x] **[25. Pre-arbitration and arbitration](tasks/25-later-rounds.md).** `business_rules/later_rounds.py`: `PreArbitrationBuilder` and `ArbitrationBuilder` on a shared `LaterRoundBuilder` (template method), from saved or cached previous rounds; the pre-arbitration case's steps, and the arbitration chance growing with the amount. `business_rules/case_steps.py`: the step timing shared with the first round.
 - [x] **[25b. Checkpoint the shared test tables](tasks/25b-checkpoint-test-tables.md).** The test fixtures save their shared tables with `localCheckpoint()` instead of `cache()`: Spark keeps memory for the queries run over cached tables until the cache is cleared, and over the whole suite it outgrew the 2 GB driver (task 25, decision F). Generates the same data. Done when the suite runs in one pytest process again. Smaller case step expressions, first planned here, stay an option for later: they speed up planning but barely change the memory (see the task file).
 - [x] **[26. Dispute notifications source (Source 6)](tasks/26-dispute-notifications-source.md).** Network batches on business days, with the duplicate trap.
-- [ ] **[27. Case actions source (Source 8)](tasks/27-case-actions-source.md).**
+- [x] **[27. Case actions source (Source 8)](tasks/27-case-actions-source.md).**
 - [ ] **28. Merchant balances (Source 10).** `business_rules/balances.py` and its source: daily balance and reserve, disputes debited, closed merchants and written-off amounts.
 
 **Phase D: running it**
