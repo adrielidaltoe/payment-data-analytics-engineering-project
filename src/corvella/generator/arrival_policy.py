@@ -9,11 +9,12 @@ policy drops the rows that would arrive after `end_date` (SRC-C.1).
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 
 import pyspark.sql.functions as F
 from pyspark.sql import Column, DataFrame
-from pyspark.sql.types import DataType, DateType, TimestampType
+from pyspark.sql.types import DataType, DateType, StringType, TimestampType
 
 from corvella.generator.core.calendar import SECONDS_PER_DAY, BusinessCalendar
 from corvella.generator.core.checks import (
@@ -157,6 +158,23 @@ class ArrivalPolicy(ABC):
         return keep_arrivals_in_window(with_arrival, self._scenario)
 
 
+@dataclass(frozen=True)
+class FileCounts:
+    """The rows, original rows, files and late files of a source table.
+
+    Attributes:
+        row_count: Every row, resent copies included.
+        original_count: The distinct IDs: each row's first copy.
+        file_count: The on-time files of the original rows.
+        late_file_count: Those files whose rows arrived later than on time.
+    """
+
+    row_count: int
+    original_count: int
+    file_count: int
+    late_file_count: int
+
+
 class LateFilePolicy(ArrivalPolicy):
     """An arrival policy where a share of the files arrive late.
 
@@ -192,6 +210,56 @@ class LateFilePolicy(ArrivalPolicy):
         check_share(late_share, "late_share")
         self._late_share = late_share
         self._random_values = RandomValueGenerator(scenario)
+
+    def count_files(self, table: DataFrame, id_column: str) -> FileCounts:
+        """Count a source table's rows, original rows, files and late files.
+
+        A file is the on-time arrival of the original rows; it is late if its
+        rows arrived at another time. A resent copy arrives after its original,
+        so each ID's earliest arrival is the original's. It runs one Spark job.
+
+        The late files are counted among the files arriving by `end_date`: a
+        file near the window's end whose late arrival falls after it is
+        dropped, so it is counted neither as late nor as a file. Over the
+        spec's 24 months this is negligible; on a short window the count is a
+        little low.
+
+        Args:
+            table: A source table with its `arrival_ts`, as
+                `SourceGenerator.build_source_table` returns it.
+            id_column: The column that identifies a row's copies, such as
+                `capture_id`.
+
+        Returns:
+            The counts, each 0 for an empty table.
+
+        Raises:
+            KeyError: If `table` lacks `id_column`, the time column or
+                `arrival_ts`.
+            TypeError: If one of those columns has another type.
+        """
+        check_column_type(table, id_column, StringType)
+        check_column_type(table, self._time_column, self.time_column_type)
+        check_column_type(table, ARRIVAL_COLUMN, TimestampType)
+        originals = table.groupBy(id_column).agg(
+            F.min(ARRIVAL_COLUMN).alias("original_arrival"),
+            F.min(self._time_column).alias("original_time"),
+            F.count(F.lit(1)).alias("row_count"),
+        )
+        on_time_arrival = self.get_file_time(F.col("original_time"))
+        is_late = F.col("original_arrival") != on_time_arrival
+        counts = originals.agg(
+            F.coalesce(F.sum("row_count"), F.lit(0)).alias("row_count"),
+            F.count(F.lit(1)).alias("original_count"),
+            F.count_distinct(on_time_arrival).alias("file_count"),
+            F.count_distinct(F.when(is_late, on_time_arrival)).alias("late_file_count"),
+        ).collect()[0]
+        return FileCounts(
+            row_count=int(counts.row_count),
+            original_count=int(counts.original_count),
+            file_count=int(counts.file_count),
+            late_file_count=int(counts.late_file_count),
+        )
 
     @abstractmethod
     def _get_late_arrival(self, on_time_arrival: Column) -> Column:

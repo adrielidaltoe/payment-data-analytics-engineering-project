@@ -27,12 +27,9 @@ from pyspark.sql.types import (
 
 from corvella.generator.arrival_policy import ArrivalPolicy
 from corvella.generator.business_rules.dispute_rounds import (
-    AUTO_ACCEPTED_OUTCOME,
     DISPUTE_ROUND_COLUMN_TYPES,
-    EXPIRED_OUTCOME,
     FIRST_CHARGEBACK_STAGE,
     LOST_OUTCOME,
-    MERCHANT_ACCEPTED_OUTCOME,
     WON_OUTCOME,
 )
 from corvella.generator.business_rules.disputes import DISPUTE_COLUMN_TYPES
@@ -40,7 +37,8 @@ from corvella.generator.business_rules.later_rounds import (
     ARBITRATION_STAGE,
     PRE_ARBITRATION_STAGE,
 )
-from corvella.generator.core.checks import check_column_type, check_column_types
+from corvella.generator.core.checks import check_column_type
+from corvella.generator.core.columns import map_values
 from corvella.generator.core.count_report import (
     CountReport,
     build_exact_count_check,
@@ -48,7 +46,7 @@ from corvella.generator.core.count_report import (
     check_count_matches,
 )
 from corvella.generator.core.identifiers import (
-    ROWS_PER_MONTH,
+    CHILD_ID_START_SEQUENCE_NUMBER,
     SEQUENCE_NUMBER_COLUMN,
     CodedPrefix,
     IdFactory,
@@ -57,6 +55,7 @@ from corvella.generator.core.random_value_generator import RandomValueGenerator
 from corvella.generator.data_traps import DataQualityTrap
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
+from corvella.generator.sources.dispute_round_input import join_rounds_to_disputes
 from corvella.generator.writers import ARRIVAL_COLUMN, FileWriter
 
 RECEIVED_TIME_COLUMN = "received_ts"
@@ -116,23 +115,8 @@ RULING_SLOT_OFFSET = 1
 NOTIFICATION_SLOT_COUNT = 6
 """The notices of one dispute: two per round, three rounds."""
 
-NOTIFICATION_START_SEQUENCE_NUMBER = (2000 * 12) * ROWS_PER_MONTH
-"""The sequence number of January 2000's first sale (month number × rows per month).
-
-Notices are numbered from it: a 2026 sale's sequence number times six slots would
-pass the 2**50 codes an ID holds, so the parent is the dispute's sequence number
-minus this (decision E1). A dispute of a sale before 2000 stops the job."""
-
 FOUGHT_OUTCOMES = (WON_OUTCOME, LOST_OUTCOME)
 """The outcomes with a ruling notice; the others get none (SRC-6.2)."""
-
-KNOWN_OUTCOMES = (
-    AUTO_ACCEPTED_OUTCOME,
-    MERCHANT_ACCEPTED_OUTCOME,
-    EXPIRED_OUTCOME,
-    *FOUGHT_OUTCOMES,
-)
-"""Every outcome a round can have."""
 
 CARDHOLDER_NUMBER_RANGE = (1, 999_999)
 """The cardholder's number in the fake name and email (SRC-C.9, decision A1)."""
@@ -174,10 +158,6 @@ _ROUND_INPUT_COLUMN_TYPES = {
     )
 }
 """The dispute rounds table's columns the source reads, with their types."""
-
-_HAS_DISPUTE_COLUMN = "has_dispute"
-"""Temporary column: true when the round's dispute is in the disputes table."""
-
 
 _LOST_ROWS_REASON = "rows were lost or added between the dispute rounds and the files"
 """What a gap between the rounds and the source table means, for the message."""
@@ -335,22 +315,13 @@ class DisputeNotificationsSource(SourceGenerator):
             KeyError: If a table lacks a column the source reads.
             TypeError: If one of those columns has another type.
         """
-        disputes = generator_tables["disputes"]
-        dispute_rounds = generator_tables["dispute_rounds"]
-        check_column_types(disputes, _DISPUTE_INPUT_COLUMN_TYPES)
-        check_column_types(dispute_rounds, _ROUND_INPUT_COLUMN_TYPES)
-        joined_rounds = dispute_rounds.select(*_ROUND_INPUT_COLUMN_TYPES).join(
-            disputes.select(
-                *_DISPUTE_INPUT_COLUMN_TYPES, F.lit(True).alias(_HAS_DISPUTE_COLUMN)
-            ),
-            "dispute_id",
-            "left",
+        rounds = join_rounds_to_disputes(
+            generator_tables["dispute_rounds"],
+            generator_tables["disputes"],
+            _ROUND_INPUT_COLUMN_TYPES,
+            _DISPUTE_INPUT_COLUMN_TYPES,
+            is_outcome_checked=True,
         )
-        # The check is a filter, which Spark keeps even in a count, and the
-        # notices read plain columns. Inside `received_ts`, the check was
-        # copied into every filter the arrival policy and the traps push down
-        # on `arrival_ts`, and the plan grew until the driver ran out of memory.
-        rounds = joined_rounds.where(_build_round_check())
         opened_notices = self._select_opened_notices(rounds)
         ruling_notices = self._select_ruling_notices(
             rounds.where(F.col("outcome").isin(*FOUGHT_OUTCOMES))
@@ -367,8 +338,8 @@ class DisputeNotificationsSource(SourceGenerator):
             One row per round, with the columns of `columns`.
         """
         stage = F.col("stage")
-        notification_type = _map_values(stage, OPENED_TYPE_BY_STAGE)
-        opened_slot = _map_values(stage, OPENED_SLOT_BY_STAGE)
+        notification_type = map_values(stage, OPENED_TYPE_BY_STAGE)
+        opened_slot = map_values(stage, OPENED_SLOT_BY_STAGE)
         is_chargeback = stage == F.lit(FIRST_CHARGEBACK_STAGE)
         cardholder_number = F.lpad(
             self._random_values.draw_integer(
@@ -410,7 +381,7 @@ class DisputeNotificationsSource(SourceGenerator):
             the amount the merchant holds after the round, or `dispute_lost`
             with 0 (the round's `returned_amount`).
         """
-        ruling_slot = _map_values(F.col("stage"), OPENED_SLOT_BY_STAGE) + F.lit(
+        ruling_slot = map_values(F.col("stage"), OPENED_SLOT_BY_STAGE) + F.lit(
             RULING_SLOT_OFFSET
         )
         notification_type = F.when(
@@ -434,7 +405,7 @@ class DisputeNotificationsSource(SourceGenerator):
         """Build a notice's ID from its dispute's sequence number and its slot.
 
         The parent is the dispute's sequence number counted from
-        `NOTIFICATION_START_SEQUENCE_NUMBER`, so six slots fit in an ID's code.
+        `CHILD_ID_START_SEQUENCE_NUMBER`, so six slots fit in an ID's code.
         The rounds are already checked, so a round without its dispute or with
         an unknown stage stops the job with the round's message, not the ID's.
 
@@ -446,69 +417,7 @@ class DisputeNotificationsSource(SourceGenerator):
         """
         return self._id_factory.build_slotted_id(
             CodedPrefix.NOTIFICATION,
-            F.col(SEQUENCE_NUMBER_COLUMN) - F.lit(NOTIFICATION_START_SEQUENCE_NUMBER),
+            F.col(SEQUENCE_NUMBER_COLUMN) - F.lit(CHILD_ID_START_SEQUENCE_NUMBER),
             slot,
             NOTIFICATION_SLOT_COUNT,
         )
-
-
-def _map_values(key: Column, values: Mapping[str, str | int]) -> Column:
-    """Map a column's values with a dict; a value not in the dict gives null.
-
-    Args:
-        key: The column to map, such as `stage`.
-        values: The value for each key.
-
-    Returns:
-        A column expression of the values' type.
-    """
-    mapped = F.lit(None)
-    for key_value, mapped_value in values.items():
-        mapped = F.when(key == F.lit(key_value), F.lit(mapped_value)).otherwise(mapped)
-    return mapped
-
-
-def _build_round_check() -> Column:
-    """Build the filter that stops the job on a round that is not valid.
-
-    The rounds are filtered with it before any notice is built, so an invalid
-    round stops the job with its message, not with an error of the ID builder.
-
-    Returns:
-        A `boolean` column expression, true for a valid round. The job stops,
-        naming the dispute, if the round's dispute is not in the disputes, or
-        its stage or outcome is not a known one.
-    """
-    dispute_id = F.coalesce(F.col("dispute_id"), F.lit("null"))
-    missing_dispute_message = F.concat(
-        F.lit("round of dispute "), dispute_id, F.lit(" has no dispute in disputes")
-    )
-    stage_message = F.concat(
-        F.lit("round of dispute "),
-        dispute_id,
-        F.lit(" has stage '"),
-        F.coalesce(F.col("stage"), F.lit("null")),
-        F.lit(f"', not one of {sorted(OPENED_TYPE_BY_STAGE)}"),
-    )
-    outcome_message = F.concat(
-        F.lit("round of dispute "),
-        dispute_id,
-        F.lit(" has outcome '"),
-        F.coalesce(F.col("outcome"), F.lit("null")),
-        F.lit(f"', not one of {sorted(KNOWN_OUTCOMES)}"),
-    )
-    return (
-        F.when(
-            F.col(_HAS_DISPUTE_COLUMN).isNull(),
-            F.raise_error(missing_dispute_message),
-        )
-        .when(
-            ~F.col("stage").isin(*OPENED_TYPE_BY_STAGE) | F.col("stage").isNull(),
-            F.raise_error(stage_message),
-        )
-        .when(
-            ~F.col("outcome").isin(*KNOWN_OUTCOMES) | F.col("outcome").isNull(),
-            F.raise_error(outcome_message),
-        )
-        .otherwise(F.lit(True))
-    )

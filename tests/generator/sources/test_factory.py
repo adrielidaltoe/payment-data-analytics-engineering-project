@@ -11,6 +11,7 @@ from corvella.generator.arrival_policy import (
     HourlyFiles,
     NetworkBatchFiles,
     NextDayFiles,
+    WorkingHourFiles,
 )
 from corvella.generator.business_rules.alerts import ALERT_BATCH_HOURS
 from corvella.generator.business_rules.disputes import DISPUTE_BATCH_HOURS
@@ -18,6 +19,7 @@ from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.data_traps import DuplicateResend
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
+from corvella.generator.sources.case_actions import CaseActionsSource
 from corvella.generator.sources.dispute_notifications import (
     DisputeNotificationsSource,
 )
@@ -184,10 +186,11 @@ class TestSourceGeneratorFactory:
         self, calendar: BusinessCalendar
     ) -> None:
         """SRC-F.1: the registry builds the merchants source with next-day files and
-        no traps, the dispute notifications and early alerts sources, the four
-        gateway sources and the settlement source."""
+        no traps, the case actions, dispute notifications and early alerts
+        sources, the four gateway sources and the settlement source."""
         factory = SourceGeneratorFactory(SCENARIO, calendar)
         source_names = [
+            "case_actions",
             "dispute_notifications",
             "early_alerts",
             *GATEWAY_SOURCE_CLASSES,
@@ -265,6 +268,21 @@ class TestSourceGeneratorFactory:
         assert duplicates._id_column == "notification_id"
         assert duplicates._resend_share == 0.005
         assert duplicates._arrival_policy is generator.arrival_policy
+        assert isinstance(generator.writer, JsonLinesWriter)
+
+    def test_create_case_actions_has_working_hour_files(
+        self, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-F.1, SRC-B.5: the case actions arrive in working-hour files, read
+        from action_ts, 1% of them late, with no trap and the JSON Lines writer."""
+        generator = SourceGeneratorFactory(SCENARIO, calendar).create("case_actions")
+
+        assert isinstance(generator, CaseActionsSource)
+        assert isinstance(generator.arrival_policy, WorkingHourFiles)
+        assert generator.arrival_policy._source_name == "case_actions"
+        assert generator.arrival_policy._time_column == "action_ts"
+        assert generator.arrival_policy._late_share == 0.01
+        assert generator.traps == ()
         assert isinstance(generator.writer, JsonLinesWriter)
 
     def test_create_settlement_has_business_day_files(

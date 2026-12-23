@@ -14,6 +14,7 @@ from corvella.generator.arrival_policy import (
     HourlyFiles,
     NetworkBatchFiles,
     NextDayFiles,
+    WorkingHourFiles,
 )
 from corvella.generator.business_rules.alerts import ALERT_BATCH_HOURS
 from corvella.generator.business_rules.disputes import DISPUTE_BATCH_HOURS
@@ -21,6 +22,11 @@ from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.data_traps import DuplicateResend
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
+from corvella.generator.sources.case_actions import (
+    ACTION_TIME_COLUMN,
+    CASE_ACTION_LATE_FILE_SHARE,
+    CaseActionsSource,
+)
 from corvella.generator.sources.dispute_notifications import (
     NOTIFICATION_RESEND_SHARE,
     RECEIVED_TIME_COLUMN,
@@ -137,6 +143,32 @@ def build_dispute_notifications_source(
     )
 
 
+def build_case_actions_source(
+    scenario: GenerationScenario, calendar: BusinessCalendar
+) -> CaseActionsSource:
+    """Build the case actions source: working-hour files, 1% late, JSON Lines.
+
+    The case system sends one file per working hour, 8:00 to 20:00 US Eastern on
+    business days, 5 minutes after the hour (SRC-F.1); 1% of the files arrive
+    with the next business day's first file (SRC-B.5). No trap uses this source.
+
+    Args:
+        scenario: The run's settings.
+        calendar: US Eastern business days and hours.
+
+    Returns:
+        The case actions source's generator.
+    """
+    arrival_policy = WorkingHourFiles(
+        scenario,
+        calendar,
+        "case_actions",
+        ACTION_TIME_COLUMN,
+        CASE_ACTION_LATE_FILE_SHARE,
+    )
+    return CaseActionsSource(arrival_policy, [], JsonLinesWriter())
+
+
 def build_settlement_source(
     scenario: GenerationScenario, calendar: BusinessCalendar
 ) -> SettlementFilesSource:
@@ -203,6 +235,7 @@ def build_gateway_source(
 
 
 SOURCE_BUILDERS: dict[str, SourceBuilder] = {
+    "case_actions": build_case_actions_source,
     "dispute_notifications": build_dispute_notifications_source,
     "early_alerts": build_early_alerts_source,
     "gateway_authorizations": partial(build_gateway_source, GatewayAuthorizationsSource),

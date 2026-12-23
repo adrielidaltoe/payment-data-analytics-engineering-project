@@ -103,7 +103,7 @@ src/corvella/generator/
 │   ├── identifiers.py       IdFactory: prefixed IDs, capture batch IDs, acquirer references
 │   ├── calendar.py          BusinessCalendar: business days, US Eastern hours, ledger day
 │   ├── checks.py            Input checks shared by several modules: UTC session, order columns
-│   ├── columns.py           evaluate_once: a column formula with its input written once
+│   ├── columns.py           evaluate_once, map_values: column expression helpers
 │   └── count_report.py      CountCheck, CountReport: actual vs expected counts for the job log
 ├── reference/
 │   └── seed_reader.py       SeedReader: thresholds valid on a date, from the dbt seeds in dbt/seeds/
@@ -139,6 +139,7 @@ src/corvella/generator/
 │   ├── gateway_voids.py     Source 3
 │   ├── gateway_refunds.py   Source 4
 │   ├── settlement.py        Source 5
+│   ├── dispute_round_input.py     the rounds joined to their disputes, for Sources 6 and 8
 │   ├── dispute_notifications.py   Source 6
 │   ├── early_alerts.py      Source 7
 │   ├── case_actions.py      Source 8
@@ -207,7 +208,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 - [x] **[25. Pre-arbitration and arbitration](tasks/25-later-rounds.md).** `business_rules/later_rounds.py`: `PreArbitrationBuilder` and `ArbitrationBuilder` on a shared `LaterRoundBuilder` (template method), from saved or cached previous rounds; the pre-arbitration case's steps, and the arbitration chance growing with the amount. `business_rules/case_steps.py`: the step timing shared with the first round.
 - [x] **[25b. Checkpoint the shared test tables](tasks/25b-checkpoint-test-tables.md).** The test fixtures save their shared tables with `localCheckpoint()` instead of `cache()`: Spark keeps memory for the queries run over cached tables until the cache is cleared, and over the whole suite it outgrew the 2 GB driver (task 25, decision F). Generates the same data. Done when the suite runs in one pytest process again. Smaller case step expressions, first planned here, stay an option for later: they speed up planning but barely change the memory (see the task file).
 - [x] **[26. Dispute notifications source (Source 6)](tasks/26-dispute-notifications-source.md).** Network batches on business days, with the duplicate trap.
-- [ ] **27. Case actions source (Source 8).**
+- [x] **[27. Case actions source (Source 8)](tasks/27-case-actions-source.md).**
 - [ ] **28. Merchant balances (Source 10).** `business_rules/balances.py` and its source: daily balance and reserve, disputes debited, closed merchants and written-off amounts.
 
 **Phase D: running it**
