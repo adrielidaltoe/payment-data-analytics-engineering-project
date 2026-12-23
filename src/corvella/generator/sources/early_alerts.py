@@ -295,7 +295,6 @@ def build_alert_event_id(
     Returns:
         A `string` column expression.
     """
-    event_sequence_number = (
-        alert_sequence_number * F.lit(ALERT_EVENT_SLOT_COUNT) + event_slot
+    return id_factory.build_slotted_id(
+        CodedPrefix.ALERT_EVENT, alert_sequence_number, event_slot, ALERT_EVENT_SLOT_COUNT
     )
-    return id_factory.build_coded_id(CodedPrefix.ALERT_EVENT, event_sequence_number)

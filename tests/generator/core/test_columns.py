@@ -1,0 +1,50 @@
+import pyspark.sql.functions as F
+from pyspark.sql import Column, DataFrame, SparkSession
+
+from corvella.generator.core.columns import evaluate_once
+
+
+def build_names(spark: SparkSession) -> DataFrame:
+    """Build a table with a `name` column: two names and a null."""
+    return spark.createDataFrame([("ada",), ("grace",), (None,)], "name string")
+
+
+def repeat_three_times(value: Column) -> Column:
+    """Build a formula that reads its input three times."""
+    return F.concat_ws("-", value, value, value)
+
+
+class TestEvaluateOnce:
+    """Tests of evaluate_once."""
+
+    def test_evaluate_once_values_match_formula(self, spark: SparkSession) -> None:
+        names = build_names(spark)
+        upper_name = F.upper(F.col("name"))
+
+        rows = names.select(
+            evaluate_once(upper_name, repeat_three_times).alias("once"),
+            repeat_three_times(upper_name).alias("direct"),
+        ).collect()
+
+        assert [(row.once, row.direct) for row in rows] == [
+            ("ADA-ADA-ADA", "ADA-ADA-ADA"),
+            ("GRACE-GRACE-GRACE", "GRACE-GRACE-GRACE"),
+            ("", ""),
+        ]
+
+    def test_evaluate_once_input_written_once_in_plan(self, spark: SparkSession) -> None:
+        names = build_names(spark).withColumn("upper_name", F.upper(F.col("name")))
+
+        def count_upper_calls(formula: Column) -> int:
+            """Count the `upper` calls in the plan of a filter on the formula."""
+            filtered = names.where(formula != F.lit("x"))
+            return (
+                filtered._jdf.queryExecution().optimizedPlan().toString().count("upper(")
+            )
+
+        once_count = count_upper_calls(
+            evaluate_once(F.col("upper_name"), repeat_three_times)
+        )
+        direct_count = count_upper_calls(repeat_three_times(F.col("upper_name")))
+
+        assert (once_count, direct_count) == (2, 4)

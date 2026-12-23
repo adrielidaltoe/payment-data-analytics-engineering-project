@@ -16,10 +16,16 @@ from corvella.generator.arrival_policy import (
     NextDayFiles,
 )
 from corvella.generator.business_rules.alerts import ALERT_BATCH_HOURS
+from corvella.generator.business_rules.disputes import DISPUTE_BATCH_HOURS
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.data_traps import DuplicateResend
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
+from corvella.generator.sources.dispute_notifications import (
+    NOTIFICATION_RESEND_SHARE,
+    RECEIVED_TIME_COLUMN,
+    DisputeNotificationsSource,
+)
 from corvella.generator.sources.early_alerts import ALERT_TIME_COLUMN, EarlyAlertsSource
 from corvella.generator.sources.gateway_authorizations import (
     GatewayAuthorizationsSource,
@@ -94,6 +100,43 @@ def build_early_alerts_source(
     return EarlyAlertsSource(arrival_policy, [], JsonLinesWriter())
 
 
+def build_dispute_notifications_source(
+    scenario: GenerationScenario, calendar: BusinessCalendar
+) -> DisputeNotificationsSource:
+    """Build the dispute notifications source: network batches, resends, JSON Lines.
+
+    The networks send dispute notices at 14:00, 16:00, 18:00 and 20:00 UTC on
+    business days (SRC-F.1, SRC-6.5), the hours the dispute rules draw their
+    times from. Batches are never late; 0.5% of the notices are resent in a
+    later batch, keyed on `notification_id` (SRC-T.1).
+
+    Args:
+        scenario: The run's settings.
+        calendar: US Eastern business days and hours.
+
+    Returns:
+        The dispute notifications source's generator.
+    """
+    arrival_policy = NetworkBatchFiles(
+        scenario,
+        calendar,
+        "dispute_notifications",
+        RECEIVED_TIME_COLUMN,
+        DISPUTE_BATCH_HOURS,
+        is_business_days_only=True,
+    )
+    duplicates = DuplicateResend(
+        scenario,
+        "dispute_notifications",
+        "notification_id",
+        NOTIFICATION_RESEND_SHARE,
+        arrival_policy,
+    )
+    return DisputeNotificationsSource(
+        scenario, arrival_policy, [duplicates], JsonLinesWriter()
+    )
+
+
 def build_settlement_source(
     scenario: GenerationScenario, calendar: BusinessCalendar
 ) -> SettlementFilesSource:
@@ -160,6 +203,7 @@ def build_gateway_source(
 
 
 SOURCE_BUILDERS: dict[str, SourceBuilder] = {
+    "dispute_notifications": build_dispute_notifications_source,
     "early_alerts": build_early_alerts_source,
     "gateway_authorizations": partial(build_gateway_source, GatewayAuthorizationsSource),
     "gateway_captures": partial(build_gateway_source, GatewayCapturesSource),
