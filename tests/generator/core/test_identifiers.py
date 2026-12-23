@@ -295,6 +295,69 @@ class TestIdFactory:
         with pytest.raises(expected_error, match=expected_message):
             id_factory.add_sequence_numbers(table, AUGUST_2026, order_columns)
 
+    def test_build_slotted_id_slots_give_distinct_ids(
+        self, spark: SparkSession, id_factory: IdFactory
+    ) -> None:
+        """SRC-C.12: each parent and slot gets its own ID, the coded ID of the
+        parent's number times the slot count, plus the slot."""
+        keys = spark.createDataFrame(
+            [(1, 0), (1, 5), (2, 0), (2, 5)], "sequence_number long, slot int"
+        )
+
+        rows = keys.select(
+            id_factory.build_slotted_id(
+                CodedPrefix.NOTIFICATION, F.col("sequence_number"), F.col("slot"), 6
+            ).alias("slotted_id"),
+            id_factory.build_coded_id(
+                CodedPrefix.NOTIFICATION, F.col("sequence_number") * 6 + F.col("slot")
+            ).alias("coded_id"),
+        ).collect()
+
+        assert len({row.slotted_id for row in rows}) == 4
+        assert all(row.slotted_id == row.coded_id for row in rows)
+        assert all(row.slotted_id.startswith("ntf_") for row in rows)
+
+    @pytest.mark.parametrize(
+        ("slot_count", "error_type", "message"),
+        [
+            (0, ValueError, "slot_count must be 1 or more, got 0"),
+            (2.0, TypeError, "slot_count must be a whole number, got 2.0"),
+            (True, TypeError, "slot_count must be a whole number, got True"),
+        ],
+    )
+    def test_build_slotted_id_invalid_slot_count_raises_error(
+        self,
+        id_factory: IdFactory,
+        slot_count: object,
+        error_type: type[Exception],
+        message: str,
+    ) -> None:
+        with pytest.raises(error_type, match=re.escape(message)):
+            id_factory.build_slotted_id(
+                CodedPrefix.NOTIFICATION,
+                F.col("sequence_number"),
+                F.col("slot"),
+                slot_count,  # type: ignore[arg-type]
+            )
+
+    @pytest.mark.parametrize(
+        ("slot", "slot_text"), [(6, "6"), (-1, "-1"), (None, "null")]
+    )
+    def test_build_slotted_id_slot_out_of_range_stops_job(
+        self, spark: SparkSession, id_factory: IdFactory, slot: int | None, slot_text: str
+    ) -> None:
+        keys = spark.createDataFrame([(1, slot)], "sequence_number long, slot int")
+
+        slotted_id = id_factory.build_slotted_id(
+            CodedPrefix.NOTIFICATION, F.col("sequence_number"), F.col("slot"), 6
+        )
+
+        with pytest.raises(
+            SparkRuntimeException,
+            match=re.escape(f"slot of prefix 'ntf' must be from 0 to 5, got {slot_text}"),
+        ):
+            keys.select(slotted_id).collect()
+
     @pytest.mark.parametrize(
         ("prefix", "number", "expected_id"),
         [

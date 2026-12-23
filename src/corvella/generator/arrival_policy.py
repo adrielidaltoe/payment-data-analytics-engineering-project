@@ -22,6 +22,7 @@ from corvella.generator.core.checks import (
     check_share,
     check_utc_session,
 )
+from corvella.generator.core.columns import evaluate_once
 from corvella.generator.core.random_value_generator import RandomValueGenerator
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.writers import ARRIVAL_COLUMN
@@ -470,6 +471,21 @@ class NetworkBatchFiles(ArrivalPolicy):
 
         A timestamp after the day's last batch goes to the next day's first one.
         With `is_business_days_only`, a weekend batch moves to Monday's first.
+
+        Args:
+            timestamp: Column of UTC timestamps.
+
+        Returns:
+            A UTC `timestamp` column expression; null if `timestamp` is null.
+
+        The formula reads the timestamp many times, so it is written once: the
+        resend trap applies it to a time built with it, and the plan would
+        otherwise grow with the square of the reads.
+        """
+        return evaluate_once(timestamp, self._build_batch_time)
+
+    def _build_batch_time(self, timestamp: Column) -> Column:
+        """Build the batch time formula of `get_batch_time`.
 
         Args:
             timestamp: Column of UTC timestamps.

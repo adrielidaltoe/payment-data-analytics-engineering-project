@@ -560,10 +560,9 @@ def build_refund_id(
     Returns:
         A `string` column expression.
     """
-    refund_sequence_number = (
-        payment_sequence_number * F.lit(REFUND_SLOT_COUNT) + refund_slot
+    return id_factory.build_slotted_id(
+        CodedPrefix.REFUND, payment_sequence_number, refund_slot, REFUND_SLOT_COUNT
     )
-    return id_factory.build_coded_id(CodedPrefix.REFUND, refund_sequence_number)
 
 
 def take_share(amount: Column, share: Column) -> Column:

@@ -13,10 +13,14 @@ from corvella.generator.arrival_policy import (
     NextDayFiles,
 )
 from corvella.generator.business_rules.alerts import ALERT_BATCH_HOURS
+from corvella.generator.business_rules.disputes import DISPUTE_BATCH_HOURS
 from corvella.generator.core.calendar import BusinessCalendar
 from corvella.generator.data_traps import DuplicateResend
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
+from corvella.generator.sources.dispute_notifications import (
+    DisputeNotificationsSource,
+)
 from corvella.generator.sources.early_alerts import EarlyAlertsSource
 from corvella.generator.sources.factory import (
     SOURCE_BUILDERS,
@@ -180,10 +184,11 @@ class TestSourceGeneratorFactory:
         self, calendar: BusinessCalendar
     ) -> None:
         """SRC-F.1: the registry builds the merchants source with next-day files and
-        no traps, the early alerts source, the four gateway sources and the
-        settlement source."""
+        no traps, the dispute notifications and early alerts sources, the four
+        gateway sources and the settlement source."""
         factory = SourceGeneratorFactory(SCENARIO, calendar)
         source_names = [
+            "dispute_notifications",
             "early_alerts",
             *GATEWAY_SOURCE_CLASSES,
             "merchants",
@@ -237,6 +242,29 @@ class TestSourceGeneratorFactory:
         assert generator.arrival_policy._batch_hours == list(ALERT_BATCH_HOURS)
         assert generator.arrival_policy._is_business_days_only is False
         assert generator.traps == ()
+        assert isinstance(generator.writer, JsonLinesWriter)
+
+    def test_create_dispute_notifications_has_network_batches_and_resends(
+        self, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-F.1, SRC-6.5, SRC-T.1: the notices arrive in the network's four
+        batches on business days, read from received_ts; 0.5% are resent, keyed
+        on notification_id; the writer is JSON Lines."""
+        generator = SourceGeneratorFactory(SCENARIO, calendar).create(
+            "dispute_notifications"
+        )
+
+        (duplicates,) = generator.traps
+        assert isinstance(generator, DisputeNotificationsSource)
+        assert isinstance(generator.arrival_policy, NetworkBatchFiles)
+        assert generator.arrival_policy._source_name == "dispute_notifications"
+        assert generator.arrival_policy._time_column == "received_ts"
+        assert generator.arrival_policy._batch_hours == list(DISPUTE_BATCH_HOURS)
+        assert generator.arrival_policy._is_business_days_only is True
+        assert isinstance(duplicates, DuplicateResend)
+        assert duplicates._id_column == "notification_id"
+        assert duplicates._resend_share == 0.005
+        assert duplicates._arrival_policy is generator.arrival_policy
         assert isinstance(generator.writer, JsonLinesWriter)
 
     def test_create_settlement_has_business_day_files(

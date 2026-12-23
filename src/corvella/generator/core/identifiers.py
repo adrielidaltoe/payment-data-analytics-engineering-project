@@ -186,6 +186,53 @@ class IdFactory:
             sequence_number, f"prefix {prefix.value!r}", coded_id
         )
 
+    def build_slotted_id(
+        self,
+        prefix: CodedPrefix,
+        parent_sequence_number: Column,
+        slot: Column,
+        slot_count: int,
+    ) -> Column:
+        """Build the coded ID of one of a parent's children, such as a refund.
+
+        A child has no sequence number of its own: it takes its parent's times
+        `slot_count`, plus its slot, so children of different parents, or in
+        different slots, never get the same ID. Refunds (slots of a payment),
+        alert events (of an alert) and dispute notifications (of a dispute)
+        are numbered this way.
+
+        Args:
+            prefix: The kind of ID, such as `CodedPrefix.REFUND`.
+            parent_sequence_number: Column of the parents' sequence numbers.
+            slot: Column of the children's slots, from 0 to `slot_count` - 1.
+            slot_count: How many slots each parent has, 1 or more.
+
+        Returns:
+            A `string` column expression.
+
+        Raises:
+            TypeError: If `slot_count` is not a whole number, or `prefix` is
+                not a `CodedPrefix`.
+            ValueError: If `slot_count` is below 1.
+
+        The Spark job stops if a slot is null or outside 0 to `slot_count` - 1.
+        """
+        if isinstance(slot_count, bool) or not isinstance(slot_count, int):
+            raise TypeError(f"slot_count must be a whole number, got {slot_count!r}")
+        if slot_count < 1:
+            raise ValueError(f"slot_count must be 1 or more, got {slot_count}")
+        child_sequence_number = parent_sequence_number * F.lit(slot_count) + slot
+        coded_id = self.build_coded_id(prefix, child_sequence_number)
+        slot_message = F.concat(
+            F.lit(
+                f"slot of prefix {prefix.value!r} must be from 0 to "
+                f"{slot_count - 1}, got "
+            ),
+            F.coalesce(slot.cast("string"), F.lit("null")),
+        )
+        is_slot_outside = slot.isNull() | (slot < 0) | (slot >= slot_count)
+        return F.when(is_slot_outside, F.raise_error(slot_message)).otherwise(coded_id)
+
     def build_numbered_id(self, prefix: NumberedPrefix, number: Column) -> Column:
         """Build an ID of a prefix and a zero-padded number, such as `mer_00412`.
 
