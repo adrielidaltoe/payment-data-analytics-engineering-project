@@ -4,6 +4,10 @@ from collections.abc import Callable, Mapping
 
 import pyspark.sql.functions as F
 from pyspark.sql import Column
+from pyspark.sql.types import DecimalType
+
+MONEY_TYPE = DecimalType(18, 2)
+"""The type of every amount of money (SRC-C.7)."""
 
 
 def evaluate_once(value: Column, build_expression: Callable[[Column], Column]) -> Column:
@@ -46,3 +50,18 @@ def map_values(key: Column, values: Mapping[str, str | int]) -> Column:
     for key_value, mapped_value in values.items():
         mapped = F.when(key == F.lit(key_value), F.lit(mapped_value)).otherwise(mapped)
     return mapped
+
+
+def round_to_cent(amount: Column) -> Column:
+    """Round a DECIMAL amount half up to the cent (SRC-C.7).
+
+    Example:
+        fee = round_to_cent(F.col("captured_amount") * F.lit(Decimal("0.029")))
+
+    Args:
+        amount: A `decimal` column expression.
+
+    Returns:
+        A `decimal(18,2)` column expression.
+    """
+    return F.round(amount, 2).cast(MONEY_TYPE)

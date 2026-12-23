@@ -1,10 +1,12 @@
-"""The dispute rounds joined to their disputes, for the sources built from them.
+"""The dispute rounds joined to their disputes, for the steps built from them.
 
-The dispute notifications (Source 6) and the case actions (Source 8) both read
-the `dispute_rounds` table, one row per dispute and round, and take some
-columns from the round's dispute, such as its sequence number for the IDs.
-Both stop the Spark job on a round that is not valid rather than drop it, so a
-lost row never goes unnoticed (task 27, decision C1).
+The dispute notifications (Source 6), the case actions (Source 8) and the
+merchant balances read the `dispute_rounds` table, one row per dispute and
+round, and take some columns from the round's dispute, such as its sequence
+number for the IDs or its merchant. All stop the Spark job on a round that is
+not valid rather than drop it, so a lost row never goes unnoticed (task 27,
+decision C1). It sits with the business rules so the balances can use it
+without reading from a later step (task 28, decision E1).
 """
 
 from collections.abc import Mapping

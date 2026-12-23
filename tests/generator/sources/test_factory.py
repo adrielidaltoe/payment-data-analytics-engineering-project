@@ -40,6 +40,7 @@ from corvella.generator.sources.gateway_delivery_shares import (
 from corvella.generator.sources.gateway_refunds import GatewayRefundsSource
 from corvella.generator.sources.gateway_source import GatewaySource
 from corvella.generator.sources.gateway_voids import GatewayVoidsSource
+from corvella.generator.sources.merchant_balances import MerchantBalancesSource
 from corvella.generator.sources.merchants import MerchantsSource
 from corvella.generator.sources.settlement_files import SettlementFilesSource
 from corvella.generator.writers import CsvWriter, JsonLinesWriter
@@ -187,13 +188,15 @@ class TestSourceGeneratorFactory:
     ) -> None:
         """SRC-F.1: the registry builds the merchants source with next-day files and
         no traps, the case actions, dispute notifications and early alerts
-        sources, the four gateway sources and the settlement source."""
+        sources, the four gateway sources, the merchant balances and the
+        settlement source."""
         factory = SourceGeneratorFactory(SCENARIO, calendar)
         source_names = [
             "case_actions",
             "dispute_notifications",
             "early_alerts",
             *GATEWAY_SOURCE_CLASSES,
+            "merchant_balances",
             "merchants",
             "settlement_files",
         ]
@@ -284,6 +287,21 @@ class TestSourceGeneratorFactory:
         assert generator.arrival_policy._late_share == 0.01
         assert generator.traps == ()
         assert isinstance(generator.writer, JsonLinesWriter)
+
+    def test_create_merchant_balances_has_next_day_files(
+        self, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-F.1: the merchant balances arrive at 06:00 UTC the next day, read
+        from balance_date, with no trap and the CSV writer."""
+        generator = SourceGeneratorFactory(SCENARIO, calendar).create("merchant_balances")
+
+        assert isinstance(generator, MerchantBalancesSource)
+        assert isinstance(generator.arrival_policy, NextDayFiles)
+        assert generator.arrival_policy._source_name == "merchant_balances"
+        assert generator.arrival_policy._time_column == "balance_date"
+        assert generator.arrival_policy._arrival_hour == 6
+        assert generator.traps == ()
+        assert isinstance(generator.writer, CsvWriter)
 
     def test_create_settlement_has_business_day_files(
         self, calendar: BusinessCalendar

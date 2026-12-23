@@ -103,7 +103,7 @@ src/corvella/generator/
 │   ├── identifiers.py       IdFactory: prefixed IDs, capture batch IDs, acquirer references
 │   ├── calendar.py          BusinessCalendar: business days, US Eastern hours, ledger day
 │   ├── checks.py            Input checks shared by several modules: UTC session, order columns
-│   ├── columns.py           evaluate_once, map_values: column expression helpers
+│   ├── columns.py           evaluate_once, map_values, round_to_cent: column expression helpers
 │   └── count_report.py      CountCheck, CountReport: actual vs expected counts for the job log
 ├── reference/
 │   └── seed_reader.py       SeedReader: thresholds valid on a date, from the dbt seeds in dbt/seeds/
@@ -128,7 +128,8 @@ src/corvella/generator/
 │   ├── case_steps.py        CaseStepScheduler: the case steps' timing shared by every round
 │   ├── dispute_rounds.py    DisputeRoundBuilder: each first round's deadline, outcome and case timing
 │   ├── later_rounds.py      PreArbitrationBuilder, ArbitrationBuilder: the later rounds
-│   └── balances.py          daily balance, reserve and write-offs per merchant
+│   ├── dispute_round_input.py  the rounds joined to their disputes, for Sources 6 and 8 and the balances
+│   └── balances.py          BalanceBuilder: the daily ledger (balance, reserve, write-offs) per merchant
 ├── sources/                 how each source system delivers what happened
 │   ├── base.py              SourceGenerator: build_source_table (select → arrival → traps), write_files
 │   ├── factory.py           SourceGeneratorFactory: source name → generator with its strategies
@@ -139,7 +140,6 @@ src/corvella/generator/
 │   ├── gateway_voids.py     Source 3
 │   ├── gateway_refunds.py   Source 4
 │   ├── settlement.py        Source 5
-│   ├── dispute_round_input.py     the rounds joined to their disputes, for Sources 6 and 8
 │   ├── dispute_notifications.py   Source 6
 │   ├── early_alerts.py      Source 7
 │   ├── case_actions.py      Source 8
@@ -209,7 +209,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 - [x] **[25b. Checkpoint the shared test tables](tasks/25b-checkpoint-test-tables.md).** The test fixtures save their shared tables with `localCheckpoint()` instead of `cache()`: Spark keeps memory for the queries run over cached tables until the cache is cleared, and over the whole suite it outgrew the 2 GB driver (task 25, decision F). Generates the same data. Done when the suite runs in one pytest process again. Smaller case step expressions, first planned here, stay an option for later: they speed up planning but barely change the memory (see the task file).
 - [x] **[26. Dispute notifications source (Source 6)](tasks/26-dispute-notifications-source.md).** Network batches on business days, with the duplicate trap.
 - [x] **[27. Case actions source (Source 8)](tasks/27-case-actions-source.md).**
-- [ ] **28. Merchant balances (Source 10).** `business_rules/balances.py` and its source: daily balance and reserve, disputes debited, closed merchants and written-off amounts.
+- [ ] **[28. Merchant balances (Source 10)](tasks/28-merchant-balances.md).** `business_rules/balances.py` and its source: daily balance and reserve, disputes debited, closed merchants and written-off amounts.
 
 **Phase D: running it**
 
