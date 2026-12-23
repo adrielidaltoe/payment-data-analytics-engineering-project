@@ -1,6 +1,6 @@
 # Task 28: Merchant balances (Source 10)
 
-**Status:** in progress · [Plan](../plan.md)
+**Status:** done · [Plan](../plan.md) · [PR #61](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/61)
 
 ## Why this task is needed
 
@@ -288,3 +288,15 @@ The new SRC-10.1, SRC-10.5 and SRC-10.6 of decisions D, B and C.
 
 - **A closed merchant's last file row still showed money held.** D1 didn't report the day its balances reached 0 (the final payout, or the release that empties the reserve), so a model taking each merchant's latest row would count money already gone. Options: report one closing row with zero balances (1), or keep D1 and state in the spec that a merchant missing from a day's file holds nothing (2). **Approved: 1.** `is_reported` is also true on the day after the last kept one; SRC-10.1 gains the clause "and on the first day a closed merchant holds nothing, with zero balances". New test `test_build_balances_closed_merchant_closing_row`; the reported-rows and report tests count the closing row.
 
+
+## Result
+
+- **Code:**
+  - `BalanceBuilder` in `business_rules/balances.py`: the ledger entries (sales net of fees, refunds, chargebacks with the fee, the later rounds' money; decision F1), the merchant days, the fold with `F.aggregate` and its 1,100-day guard (A1), payouts at the start of each business day (B1), releases capped at what is left (C1), losses covered then written off; the full daily ledger with a hidden `is_reported` flag (D1, H) and a closed merchant's closing row (code review); the report's exact ledger balance (G1).
+  - `MerchantBalancesSource` in `sources/merchant_balances.py`: the reported days, one CSV a day at 06:00 UTC. Registered in the factory.
+  - `join_rounds_to_disputes` moved to `business_rules/dispute_round_input.py` (E1); `round_to_cent` moved to `core/columns.py`. Same notices, actions and fees.
+- **Spec:** new SRC-10.1 (grain from `start_date`, write-off days and the closing row), SRC-10.5 (payout timing) and SRC-10.6 (release capped after losses). **Plan:** `balances.py`, `dispute_round_input.py` and `columns.py` in the code layout; task 28 ticked.
+- **Report:** the lines on a closed merchant's hand-made ledger are in `test_summarize_balances_counts` and the PR.
+- **Tests:** 940 pass in CI in 8.5 minutes (lint and unit tests, bundle validate and dbt build), with 99% line coverage (the lines not covered: the two in `disputes.py` and `later_rounds.py`, and a guard in `balances.py` for an aggregate returning no row). ruff, mypy and sqlfluff are clean; the rule coverage command lists only SRC-6.3, tested later by the silver dbt models, and no unknown IDs.
+- **`/code-review`:** one important finding, fixed with the closing row (see Code review).
+- **Not yet:** the orchestrator and saving each stage (task 29); the acceptance tests (task 30); the full run, where SRC-B.3's $19,000 write-off target is checked (task 31); linking a dispute to its sale (SRC-6.3) in the silver dbt models.

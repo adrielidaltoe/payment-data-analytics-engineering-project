@@ -209,7 +209,7 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 - [x] **[25b. Checkpoint the shared test tables](tasks/25b-checkpoint-test-tables.md).** The test fixtures save their shared tables with `localCheckpoint()` instead of `cache()`: Spark keeps memory for the queries run over cached tables until the cache is cleared, and over the whole suite it outgrew the 2 GB driver (task 25, decision F). Generates the same data. Done when the suite runs in one pytest process again. Smaller case step expressions, first planned here, stay an option for later: they speed up planning but barely change the memory (see the task file).
 - [x] **[26. Dispute notifications source (Source 6)](tasks/26-dispute-notifications-source.md).** Network batches on business days, with the duplicate trap.
 - [x] **[27. Case actions source (Source 8)](tasks/27-case-actions-source.md).**
-- [ ] **[28. Merchant balances (Source 10)](tasks/28-merchant-balances.md).** `business_rules/balances.py` and its source: daily balance and reserve, disputes debited, closed merchants and written-off amounts.
+- [x] **[28. Merchant balances (Source 10)](tasks/28-merchant-balances.md).** `business_rules/balances.py` and its source: daily balance and reserve, disputes debited, closed merchants and written-off amounts.
 
 **Phase D: running it**
 
