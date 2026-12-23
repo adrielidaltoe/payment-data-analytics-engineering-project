@@ -1,7 +1,7 @@
 import pyspark.sql.functions as F
 from pyspark.sql import Column, DataFrame, SparkSession
 
-from corvella.generator.core.columns import evaluate_once
+from corvella.generator.core.columns import evaluate_once, map_values
 
 
 def build_names(spark: SparkSession) -> DataFrame:
@@ -48,3 +48,21 @@ class TestEvaluateOnce:
         direct_count = count_upper_calls(repeat_three_times(F.col("upper_name")))
 
         assert (once_count, direct_count) == (2, 4)
+
+
+class TestMapValues:
+    """Tests of map_values."""
+
+    def test_map_values_unknown_and_null_keys_give_null(
+        self, spark: SparkSession
+    ) -> None:
+        stages = spark.createDataFrame(
+            [("first_chargeback",), ("arbitration",), ("final_appeal",), (None,)],
+            "stage string",
+        )
+
+        rows = stages.select(
+            map_values(F.col("stage"), {"first_chargeback": 0, "arbitration": 10})
+        ).collect()
+
+        assert [row[0] for row in rows] == [0, 10, None, None]

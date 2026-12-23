@@ -10,6 +10,7 @@ from pyspark.sql import Column, DataFrame, SparkSession
 from corvella.generator.arrival_policy import (
     ArrivalPolicy,
     BusinessDayFiles,
+    FileCounts,
     HourlyFiles,
     NetworkBatchFiles,
     NextDayFiles,
@@ -605,6 +606,75 @@ END_OF_WINDOW_CASES: list[
     ),
 ]
 """Per policy: its time column, its type, a row arriving on end_date and one after."""
+
+
+class TestLateFilePolicy:
+    """Tests of LateFilePolicy: counting a source table's files."""
+
+    def test_count_files_counts_copies_and_late_files(
+        self, spark: SparkSession, calendar: BusinessCalendar
+    ) -> None:
+        """SRC-B.5: a resent copy is a row but not an original, and a file whose
+        rows arrived after its on-time arrival is late."""
+        source_table = spark.createDataFrame(
+            [
+                ("cap_a", build_utc(2026, 8, 14, 15, 32), build_utc(2026, 8, 14, 16, 5)),
+                ("cap_a", build_utc(2026, 8, 14, 15, 32), build_utc(2026, 8, 14, 18, 5)),
+                ("cap_c", build_utc(2026, 8, 14, 15, 40), build_utc(2026, 8, 14, 16, 5)),
+                ("cap_b", build_utc(2026, 8, 14, 17, 10), build_utc(2026, 8, 15, 10, 5)),
+            ],
+            "capture_id string, event_ts timestamp, arrival_ts timestamp",
+        )
+
+        file_counts = make_hourly(calendar).count_files(source_table, "capture_id")
+
+        assert file_counts == FileCounts(
+            row_count=4, original_count=3, file_count=2, late_file_count=1
+        )
+
+    def test_count_files_empty_table_counts_zero(
+        self, spark: SparkSession, calendar: BusinessCalendar
+    ) -> None:
+        source_table = spark.createDataFrame(
+            [], "capture_id string, event_ts timestamp, arrival_ts timestamp"
+        )
+
+        file_counts = make_hourly(calendar).count_files(source_table, "capture_id")
+
+        assert file_counts == FileCounts(0, 0, 0, 0)
+
+    @pytest.mark.parametrize(
+        ("schema", "error", "message"),
+        [
+            (
+                "event_ts timestamp, arrival_ts timestamp",
+                KeyError,
+                "the table has no capture_id column",
+            ),
+            (
+                "capture_id string, event_ts timestamp",
+                KeyError,
+                "the table has no arrival_ts column",
+            ),
+            (
+                "capture_id bigint, event_ts timestamp, arrival_ts timestamp",
+                TypeError,
+                "capture_id",
+            ),
+        ],
+    )
+    def test_count_files_invalid_table_raises_error(
+        self,
+        spark: SparkSession,
+        calendar: BusinessCalendar,
+        schema: str,
+        error: type[Exception],
+        message: str,
+    ) -> None:
+        source_table = spark.createDataFrame([], schema)
+
+        with pytest.raises(error, match=message):
+            make_hourly(calendar).count_files(source_table, "capture_id")
 
 
 class TestArrivalPolicy:

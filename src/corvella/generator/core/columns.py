@@ -1,6 +1,6 @@
 """Column expression helpers shared by several parts of the generator."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import pyspark.sql.functions as F
 from pyspark.sql import Column
@@ -27,3 +27,22 @@ def evaluate_once(value: Column, build_expression: Callable[[Column], Column]) -
         what the formula gives for a null.
     """
     return F.transform(F.array(value), build_expression)[0]
+
+
+def map_values(key: Column, values: Mapping[str, str | int]) -> Column:
+    """Map a column's values with a dict; a value not in the dict gives null.
+
+    Example:
+        action_slot = map_values(F.col("stage"), {"first_chargeback": 0})
+
+    Args:
+        key: The column to map, such as `stage`.
+        values: The value for each key.
+
+    Returns:
+        A column expression of the values' type.
+    """
+    mapped = F.lit(None)
+    for key_value, mapped_value in values.items():
+        mapped = F.when(key == F.lit(key_value), F.lit(mapped_value)).otherwise(mapped)
+    return mapped

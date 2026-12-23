@@ -13,10 +13,10 @@ from collections.abc import Mapping, Sequence
 from typing import ClassVar
 
 import pyspark.sql.functions as F
-from pyspark.sql import Column, DataFrame, Row
+from pyspark.sql import Column, DataFrame
 from pyspark.sql.types import DataType, StructField, StructType, TimestampType
 
-from corvella.generator.arrival_policy import ArrivalPolicy
+from corvella.generator.arrival_policy import LateFilePolicy
 from corvella.generator.business_rules.payment_path_format import (
     PAYMENT_PATH_COLUMN_TYPES,
 )
@@ -72,14 +72,15 @@ class GatewaySource(SourceGenerator):
 
     def __init__(
         self,
-        arrival_policy: ArrivalPolicy,
+        arrival_policy: LateFilePolicy,
         traps: Sequence[DataQualityTrap],
         writer: FileWriter,
     ) -> None:
         """Create the source with its delivery parts, and check its column mapping.
 
         Args:
-            arrival_policy: Adds each row's `arrival_ts` from the hourly schedule.
+            arrival_policy: Adds each row's `arrival_ts` from the hourly schedule,
+                with late files; the report counts them with it.
             traps: The data quality traps, run in order; may be empty.
             writer: Writes the JSON Lines files.
 
@@ -97,6 +98,7 @@ class GatewaySource(SourceGenerator):
                     f"{constant_name}, which every gateway source needs"
                 )
         super().__init__(arrival_policy, traps, writer)
+        self._late_file_policy = arrival_policy
         input_entity = self.input_entities[0]
         for file_column, input_column in self.input_columns.items():
             if input_column not in self.input_column_types:
@@ -186,10 +188,8 @@ class GatewaySource(SourceGenerator):
         window rule lives in the policy alone. A copy always arrives after its
         original, so each event's earliest row is the original.
 
-        The late files are counted among the files arriving by `end_date`: a
-        file of the window's last 48 hours whose late arrival falls after it is
-        dropped, so it is counted neither as late nor as a file. Over the spec's
-        24 months this is negligible; on a short window the count is a little low.
+        The late files are counted by `LateFilePolicy.count_files`, among the
+        files arriving by `end_date`.
 
         Raises:
             KeyError: If `source_table` or `input_table` lacks a column the
@@ -203,7 +203,7 @@ class GatewaySource(SourceGenerator):
         input_entity = self.input_entities[0]
         selected_events = self._select_source_table({input_entity: input_table})
         expected_row_count = self.arrival_policy.assign_arrival(selected_events).count()
-        source_counts = self._count_source_table(source_table)
+        source_counts = self._late_file_policy.count_files(source_table, self.id_column)
         rows_check = build_exact_count_check(
             "rows", source_counts.original_count, expected_row_count
         )
@@ -232,33 +232,6 @@ class GatewaySource(SourceGenerator):
             ),
             count_checks=(rows_check, resent_check, late_files_check),
         )
-
-    def _count_source_table(self, source_table: DataFrame) -> Row:
-        """Count the rows, originals, files and late files of the source table.
-
-        A file is an on-time arrival hour of the originals; it is late if its
-        originals arrived at another time.
-
-        Args:
-            source_table: The table `build_source_table` returned.
-
-        Returns:
-            One row with `row_count`, `original_count`, `file_count` and
-            `late_file_count`, each 0 for an empty table.
-        """
-        originals = source_table.groupBy(self.id_column).agg(
-            F.min(ARRIVAL_COLUMN).alias("original_arrival"),
-            F.min(EVENT_TIME_COLUMN).alias(EVENT_TIME_COLUMN),
-            F.count(F.lit(1)).alias("row_count"),
-        )
-        on_time_arrival = self.arrival_policy.get_file_time(F.col(EVENT_TIME_COLUMN))
-        is_late = F.col("original_arrival") != on_time_arrival
-        return originals.agg(
-            F.coalesce(F.sum("row_count"), F.lit(0)).alias("row_count"),
-            F.count(F.lit(1)).alias("original_count"),
-            F.count_distinct(on_time_arrival).alias("file_count"),
-            F.count_distinct(F.when(is_late, on_time_arrival)).alias("late_file_count"),
-        ).collect()[0]
 
     def _select_source_table(
         self, generator_tables: Mapping[str, DataFrame]

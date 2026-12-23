@@ -21,6 +21,16 @@ SEQUENCE_NUMBER_COLUMN = "sequence_number"
 ROWS_PER_MONTH = 10**10
 """Room for row numbers in one month: the sequence number is month number × this + row."""
 
+CHILD_ID_START_SEQUENCE_NUMBER = (2000 * 12) * ROWS_PER_MONTH
+"""The sequence number of January 2000's first sale (month number × rows per month).
+
+The dispute notifications and case actions number a dispute's children from it:
+a 2026 sale's sequence number times their slots would pass the 2**50 codes an ID
+holds, so the parent is the dispute's sequence number minus this (task 26,
+decision E1; task 27, decision B1). Any fixed month no later than the earliest
+sale works; a fixed one keeps the IDs the same across windows. A dispute of a
+sale before 2000 stops the job."""
+
 CODE_LENGTH = 10
 """Characters in the code of a coded ID, such as `3DDAMRTXA9`."""
 
