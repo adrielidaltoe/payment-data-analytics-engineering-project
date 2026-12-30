@@ -467,11 +467,11 @@ A check that the spec covers the business questions:
 | Merchants | 5–8, 12, 15, 16 |
 | Merchant balances | 8, 9 |
 
-## Acceptance checks
+## Data quality checks
 
 The generator's tests confirm, on the generated history, the rules named in brackets:
 
-- Every ID column is unique where the spec says so, and every reference resolves, except the deliberate traps (SRC-C.12 and the Columns rule of each source).
+- Every ID column is unique where the spec says so, and every reference resolves, except the deliberate traps and rows from the last 4 days of the window, whose record may be in a file that would arrive after `end_date` (SRC-C.12 and the Columns rule of each source).
 - No full card numbers exist, and every amount has at most two decimals (SRC-C.7, SRC-C.8).
 - A risk engine block has no response code and no approval code; every other authorization has a response code (SRC-1.3).
 - Every payment follows one of the gateway paths: one authorization; at most one capture; voids only for the full amount and never after the capture's batch was sent; voided payments have no settlement line; refunds only after settlement, never more in total than the captured amount (SRC-G.1, SRC-G.3, SRC-2.2, SRC-3.4, SRC-3.5, SRC-4.2, SRC-4.4).
