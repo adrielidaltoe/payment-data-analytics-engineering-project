@@ -1,6 +1,6 @@
 # Task 30: Data quality checks
 
-**Status:** spec approved, decisions A1, B1, C2 and D1 · [Plan](../plan.md)
+**Status:** done · [Plan](../plan.md) · [PR #63](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/63)
 
 ## Why this task is needed
 
@@ -250,3 +250,12 @@ The report on the local `test_run` (September and October 2026 at 0.1%, plus the
 | 42 checks for broken rows | 0 each | 0 |
 | Disputes without a sale (SRC-T.2) | 1 | 1, range 0 to 4 |
 | Unresolved references in the last 4 days | 0 | information only |
+
+## Result
+
+- **Code:** `data_quality_checks.py`, with `SourceFiles` (reads the files as written, and refuses a file without its source's columns) and `DataQualityChecker` (43 checks, `summarize` and `check_report`). The tiny run moved to `tests/generator/conftest.py`, shared by both end-to-end test files.
+- **Spec:** "Acceptance checks" renamed "Data quality checks", with the exception for the window's last 4 days (C2). **Plan:** task 30 renamed and ticked; task 31 runs these checks on the full history, and its job fails if a rule is broken.
+- **Generated histories:** no broken row on the tiny run or on `test_run` (see Manual run), and a second full run of the tiny scenario writes identical files (SRC-C.4).
+- **Tests in CI:** 1,070 unit tests pass in 11 min 49 s (97% line coverage) and 15 end-to-end tests in 11 min 49 s, in parallel jobs; bundle validate and dbt build pass. ruff, mypy and sqlfluff are clean. Rule coverage lists only SRC-6.3, tested later by the silver dbt models, and no unknown IDs.
+- **`/code-review`:** seven findings, all fixed (see Code review).
+- **Not yet:** these checks on the full history, the metric targets (SRC-B.1 to SRC-B.4) and the volumes (SRC-V.1), all in task 31.
