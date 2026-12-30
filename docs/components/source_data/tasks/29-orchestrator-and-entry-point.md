@@ -1,6 +1,6 @@
 # Task 29: Orchestrator and entry point
 
-**Status:** spec approved, decisions A1, B1, C1, D1, E1, F, G1a, H1 and I1 · [Plan](../plan.md)
+**Status:** done · [Plan](../plan.md) · [PR #62](https://github.com/adrielidaltoe/payment-data-analytics-engineering-project/pull/62)
 
 ## Why this task is needed
 
@@ -350,3 +350,31 @@ None.
 - **An interrupted full run could fool a partial run.** `clear()` drops the tables one by one, so the record of finished months could outlive tables already dropped, and a partial run would write incomplete balances and files with no error. Fixed: `run()` drops the record before anything else.
 - **A partial run didn't notice changed seeds.** Only the scenario's settings were compared, so a changed auto-accept limit or reason code would apply to the rebuilt months only. Fixed: `SeedReader.get_digest()` is saved with each finished month and compared too. Any edit to the seed files then needs a full run.
 - **A local folder with `[`, `]`, `{` or `}` in its path failed with a confusing error,** as Spark reads them as a search pattern. Fixed: `FolderTableStore` refuses such a folder, and also `*`, `?` and `\`.
+
+## Result
+
+- **Code:**
+  - `GenerationRun` in `orchestrator.py`: full and partial runs, and the record of finished months with their settings and seeds.
+  - `TableStore` in `table_store.py`, with a Unity Catalog store and a local folder store.
+  - `python -m corvella.generator` in `__main__.py`.
+  - One `summarize_source_table` signature for every source; `SeedReader.get_digest()`.
+- **Spec:** no change. **Plan:** `table_store.py` and the partial run added; task 29 ticked; the second full run moved to task 30.
+- **`test_run`, locally** (September and October 2026 at 0.1%, plus the warm-up; before the code review fixes): the full run took 10 min 38 s and wrote all ten sources, with every report's counts in range. Rebuilding only October 2026 took 6 min 36 s.
+
+  | Source | Files |
+  | --- | --- |
+  | case_actions | 557 |
+  | dispute_notifications | 229 |
+  | early_alerts | 120 |
+  | gateway_authorizations | 4,266 |
+  | gateway_captures | 4,309 |
+  | gateway_refunds | 1,698 |
+  | gateway_voids | 543 |
+  | merchant_balances | 60 |
+  | merchants | 38 |
+  | settlement_files | 125 |
+
+- **Tests in CI:** 982 unit tests pass in 10 min 5 s (97% line coverage) and 4 end-to-end tests in 6 min 26 s, in parallel jobs; bundle validate and dbt build pass. ruff, mypy and sqlfluff are clean. Rule coverage lists only SRC-6.3, tested later by the silver dbt models, and no unknown IDs.
+- **CI:** the new job `Generator end-to-end tests` is a required check of `main` since 2026-12-30.
+- **`/code-review`:** three findings, all fixed (see Code review).
+- **Not yet:** a second full run compared with the first, and checks on the generated files (task 30); `UnityCatalogTableStore`'s reads and writes, which need Unity Catalog, and the full run (task 31).
