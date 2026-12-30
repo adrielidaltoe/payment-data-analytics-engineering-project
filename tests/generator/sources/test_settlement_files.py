@@ -620,7 +620,8 @@ class TestSettlementFilesSource:
         }
 
         report = settlement_source.summarize_source_table(
-            month_source_table, month_payment_paths, month_all_refunds
+            month_source_table,
+            {"payments": month_payment_paths, "refunds": month_all_refunds},
         )
 
         rows_check, adjustments_check, _ = report.count_checks
@@ -661,7 +662,8 @@ class TestSettlementFilesSource:
             ),
         ):
             settlement_source.summarize_source_table(
-                source_table, month_payment_paths, month_all_refunds
+                source_table,
+                {"payments": month_payment_paths, "refunds": month_all_refunds},
             )
 
     def test_summarize_source_table_missing_arrival_raises_error(
@@ -674,6 +676,5 @@ class TestSettlementFilesSource:
         with pytest.raises(KeyError, match="the table has no arrival_ts column"):
             settlement_source.summarize_source_table(
                 month_source_table.drop(ARRIVAL_COLUMN),
-                month_payment_paths,
-                month_all_refunds,
+                {"payments": month_payment_paths, "refunds": month_all_refunds},
             )

@@ -194,7 +194,9 @@ class TestMerchantBalancesSource:
         by end_date."""
         source_table = balances_source.build_source_table({"merchant_balances": balances})
 
-        report = balances_source.summarize_source_table(source_table, balances)
+        report = balances_source.summarize_source_table(
+            source_table, {"merchant_balances": balances}
+        )
 
         assert report.title == "merchant balances source report"
         assert report.list_lines() == ["rows: 4 (expected 4) ok"]
@@ -210,5 +212,6 @@ class TestMerchantBalancesSource:
             match=re.escape(f"the source table's rows: 2, expected 4; {SOURCE_REASON}"),
         ):
             balances_source.summarize_source_table(
-                source_table.where(F.col("merchant_id") == "mer_00001"), balances
+                source_table.where(F.col("merchant_id") == "mer_00001"),
+                {"merchant_balances": balances},
             )

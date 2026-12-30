@@ -720,9 +720,7 @@ class TestDisputeNotificationsSource:
         resent copies, the notices of each type and the unmatched disputes."""
         source_table = notifications_source.build_source_table(sample_tables)
 
-        report = notifications_source.summarize_source_table(
-            source_table, sample_tables["disputes"], sample_tables["dispute_rounds"]
-        )
+        report = notifications_source.summarize_source_table(source_table, sample_tables)
 
         assert report.list_lines() == [
             "rows over the history: 14 (SRC-V.1 about 19,000 on the spec's window)",
@@ -749,6 +747,4 @@ class TestDisputeNotificationsSource:
                 "rows were lost or added between the dispute rounds and the files"
             ),
         ):
-            notifications_source.summarize_source_table(
-                source_table, sample_tables["disputes"], sample_tables["dispute_rounds"]
-            )
+            notifications_source.summarize_source_table(source_table, sample_tables)

@@ -209,7 +209,7 @@ class TestGatewayVoidsSource:
         row_count = month_source_table.count()
 
         report = voids_source.summarize_source_table(
-            month_source_table, month_payment_paths
+            month_source_table, {"payments": month_payment_paths}
         )
 
         rows_check, resent_check, _ = report.count_checks

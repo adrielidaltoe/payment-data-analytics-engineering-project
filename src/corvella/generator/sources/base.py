@@ -23,6 +23,7 @@ from corvella.generator.core.checks import (
     check_date_order,
     check_lowercase_name,
 )
+from corvella.generator.core.count_report import CountReport
 from corvella.generator.data_traps import DataQualityTrap
 from corvella.generator.writers import ARRIVAL_COLUMN, FileWriter
 
@@ -38,7 +39,8 @@ class SourceGenerator(ABC):
     - `write_files` writes the rows of that table arriving in a period.
 
     Subclasses give `source_name`, `columns`, `order_columns`,
-    `input_entities` and `_select_source_table`, and may change `file_prefix`.
+    `input_entities`, `_select_source_table` and `summarize_source_table`, and
+    may change `file_prefix`.
 
     Example:
         generator = factory.create("gateway_authorizations")
@@ -124,6 +126,30 @@ class SourceGenerator(ABC):
             The source's table, with every column of `columns` and no
             `arrival_ts` yet. It may hold extra columns the arrival policy
             reads, such as merchants' `extract_date`; they are not written.
+        """
+
+    @abstractmethod
+    def summarize_source_table(
+        self, source_table: DataFrame, generator_tables: Mapping[str, DataFrame]
+    ) -> CountReport:
+        """Count the source table's rows against the tables it was built from.
+
+        The run calls every source's report the same way, so each source reads
+        its own inputs from `generator_tables`.
+
+        Args:
+            source_table: The table `build_source_table` returned, saved.
+            generator_tables: The generator's tables, by entity; holds every
+                entity of `input_entities`.
+
+        Returns:
+            The source's report. Its rows are exact: a row lost or added stops
+            the run.
+
+        Raises:
+            KeyError: If an input table or a column is missing.
+            TypeError: If a column has another type.
+            ValueError: If the source table's rows are not the ones expected.
         """
 
     @property

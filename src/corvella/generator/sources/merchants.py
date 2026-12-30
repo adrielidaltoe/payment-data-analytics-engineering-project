@@ -62,12 +62,12 @@ class MerchantsSource(SourceGenerator):
 
     Example:
         merchants_source = factory.create("merchants")
-        source_table = merchants_source.build_source_table(
-            {"merchant_versions": versions}
+        generator_tables = {"merchant_versions": versions}
+        source_table = merchants_source.build_source_table(generator_tables)
+        report = merchants_source.summarize_source_table(
+            source_table, generator_tables
         )
-        merchants_source.summarize_source_table(source_table, versions).write_to_log(
-            logger
-        )
+        report.write_to_log(logger)
     """
 
     @property
@@ -91,7 +91,7 @@ class MerchantsSource(SourceGenerator):
         return ("merchant_versions",)
 
     def summarize_source_table(
-        self, source_table: DataFrame, versions: DataFrame
+        self, source_table: DataFrame, generator_tables: Mapping[str, DataFrame]
     ) -> CountReport:
         """Count the source table's rows against the versions arriving by `end_date`.
 
@@ -99,7 +99,7 @@ class MerchantsSource(SourceGenerator):
 
         Args:
             source_table: The table `build_source_table` returned.
-            versions: The versions it was built from.
+            generator_tables: The generator's tables it was built from, by entity.
 
         Returns:
             The "merchants source report": the rows, exact, and SRC-V.1's volume
@@ -109,12 +109,14 @@ class MerchantsSource(SourceGenerator):
         window rule lives in the policy alone.
 
         Raises:
-            KeyError: If `versions` lacks `extract_date` or a column of `columns`.
+            KeyError: If `generator_tables` lacks the versions, or they lack
+                `extract_date` or a column of `columns`.
             TypeError: If one of those columns has another type.
             ValueError: If the source table's rows differ from the versions whose
                 file arrives by `end_date`.
         """
-        selected_versions = self._select_source_table({"merchant_versions": versions})
+        self._check_input_tables(generator_tables)
+        selected_versions = self._select_source_table(generator_tables)
         expected_row_count = self.arrival_policy.assign_arrival(selected_versions).count()
         rows_check = build_exact_count_check(
             "rows", source_table.count(), expected_row_count

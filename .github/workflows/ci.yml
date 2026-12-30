@@ -38,8 +38,30 @@ jobs:
       - run: sqlfluff lint dbt
 
       # The Spark tests need Java 17, the same JDK as serverless environment
-      # version 6. The runner image already has it installed.
+      # version 6. The runner image already has it installed. The end-to-end
+      # tests are left out (addopts in pyproject.toml); the next job runs them.
       - run: pytest
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+
+  # The whole generator on a tiny scenario. A job of its own, so it runs at the
+  # same time as the unit tests instead of adding its 10 minutes to theirs.
+  end-to-end:
+    name: Generator end-to-end tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+
+      - name: Install Python and dev tools
+        run: |
+          uv sync --locked --no-group dbt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - run: pytest -m end_to_end
         env:
           JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
 

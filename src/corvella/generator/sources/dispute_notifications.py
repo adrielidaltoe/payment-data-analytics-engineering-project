@@ -168,12 +168,12 @@ class DisputeNotificationsSource(SourceGenerator):
 
     Example:
         notifications_source = factory.create("dispute_notifications")
-        source_table = notifications_source.build_source_table(
-            {"disputes": disputes, "dispute_rounds": dispute_rounds}
+        generator_tables = {"disputes": disputes, "dispute_rounds": dispute_rounds}
+        source_table = notifications_source.build_source_table(generator_tables)
+        report = notifications_source.summarize_source_table(
+            source_table, generator_tables
         )
-        notifications_source.summarize_source_table(
-            source_table, disputes, dispute_rounds
-        ).write_to_log(logger)
+        report.write_to_log(logger)
     """
 
     def __init__(
@@ -216,7 +216,7 @@ class DisputeNotificationsSource(SourceGenerator):
         return ("disputes", "dispute_rounds")
 
     def summarize_source_table(
-        self, source_table: DataFrame, disputes: DataFrame, dispute_rounds: DataFrame
+        self, source_table: DataFrame, generator_tables: Mapping[str, DataFrame]
     ) -> CountReport:
         """Count the source table's notices, resent copies and unmatched disputes.
 
@@ -225,8 +225,7 @@ class DisputeNotificationsSource(SourceGenerator):
 
         Args:
             source_table: The table `build_source_table` returned.
-            disputes: The disputes it was built from.
-            dispute_rounds: The rounds it was built from.
+            generator_tables: The generator's tables it was built from, by entity.
 
         Returns:
             The "dispute notifications source report": the original rows,
@@ -247,9 +246,9 @@ class DisputeNotificationsSource(SourceGenerator):
             ValueError: If the source table's original rows differ from the
                 notices arriving by `end_date`.
         """
+        self._check_input_tables(generator_tables)
         self._check_column_types(source_table)
         check_column_type(source_table, ARRIVAL_COLUMN, TimestampType())
-        generator_tables = {"disputes": disputes, "dispute_rounds": dispute_rounds}
         selected_notices = self._select_source_table(generator_tables)
         expected_row_count = self.arrival_policy.assign_arrival(selected_notices).count()
         originals = source_table.groupBy("notification_id").agg(
@@ -269,7 +268,8 @@ class DisputeNotificationsSource(SourceGenerator):
         original_count = sum(counts[0] for counts in type_counts.values())
         row_count = sum(counts[1] for counts in type_counts.values())
         unmatched_count = (
-            disputes.where(F.col("is_unmatched_reference"))
+            generator_tables["disputes"]
+            .where(F.col("is_unmatched_reference"))
             .join(originals.select("dispute_id").distinct(), "dispute_id", "left_semi")
             .count()
         )

@@ -64,11 +64,11 @@ Steps run from cheapest to most expensive; each runs only if the previous one pa
 | # | Step | Runs when |
 | --- | --- | --- |
 | 1 | `ruff check`, `ruff format --check`, `mypy` and `sqlfluff lint dbt` | Always |
-| 2 | `pytest` | Always |
+| 2 | `pytest` (unit tests), and `pytest -m end_to_end` (the whole generator on a tiny scenario) in a parallel job | Always |
 | 3 | `databricks bundle validate -t dev` and `-t prod` | The pull request comes from this repository (forks get no secrets) |
 | 4 | `dbt deps` and `dbt build` against `corvella_dev` | Same, and the pull request changes `dbt/` |
 
-CI does not deploy. The workflow is `.github/workflows/ci.yml`, with two jobs: `checks` (steps 1 and 2) and `databricks` (steps 3 and 4), which runs only after `checks` passes. dbt runs with the `ci` output, as `corvella-ci`, and writes to `corvella_dev`, the same catalog developers use (see ADR-009); step 4 finds `dbt/` changes with `git diff` against `main`. The workflow token is read-only, a new push cancels the run in progress, and every action is pinned to a commit SHA. uv and the Databricks CLI (installed with `databricks/setup-cli`) are pinned to the same versions as locally.
+CI does not deploy. The workflow is `.github/workflows/ci.yml`, with three jobs: `checks` (step 1 and the unit tests), `end-to-end` (the generator's end-to-end tests, about 10 minutes, at the same time as `checks`) and `databricks` (steps 3 and 4), which runs only after `checks` passes. dbt runs with the `ci` output, as `corvella-ci`, and writes to `corvella_dev`, the same catalog developers use (see ADR-009); step 4 finds `dbt/` changes with `git diff` against `main`. The workflow token is read-only, a new push cancels the run in progress, and every action is pinned to a commit SHA. uv and the Databricks CLI (installed with `databricks/setup-cli`) are pinned to the same versions as locally.
 
 ## CD: on merge to `main`
 

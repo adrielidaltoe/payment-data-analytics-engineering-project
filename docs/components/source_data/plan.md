@@ -97,7 +97,8 @@ src/corvella/generator/
 ├── __main__.py              entry point: wires everything together (python -m corvella.generator)
 ├── run_settings.py          read_run_settings: a run's settings from config/generator_runs.toml
 ├── scenario.py              GenerationScenario (frozen), SaleMonth
-├── orchestrator.py          GenerationRun: runs the business rules, then the source generators
+├── orchestrator.py          GenerationRun: full and partial runs of the business rules, then the source generators
+├── table_store.py           TableStore: saves and reads the run's tables (Unity Catalog, or local folders)
 ├── core/
 │   ├── random_value_generator.py  RandomValueGenerator: random values from a hash of (key, seed, salt)
 │   ├── identifiers.py       IdFactory: prefixed IDs, capture batch IDs, acquirer references
@@ -162,12 +163,12 @@ tests/generator/
 | Pattern | Where |
 | --- | --- |
 | Template Method | `SourceGenerator` fixes the four delivery steps: `build_source_table` (select, arrival, traps), then `write_files` by arrival month; each source writes only how it selects its table |
-| Strategy | `ArrivalPolicy`, `DataQualityTrap` and `FileWriter`, passed into each source generator |
+| Strategy | `ArrivalPolicy`, `DataQualityTrap` and `FileWriter`, passed into each source generator; `TableStore`, passed into the run |
 | Factory | `SourceGeneratorFactory`, a registry that wires each source to its strategies |
 
 Inside the business rules, each generation rule is a `DataFrame -> DataFrame` function chained with `.transform()`, so it can be tested on a few rows. All objects work on whole DataFrames; no class or function runs per row.
 
-**Generating month by month.** The business rules run one **sale month** at a time: payments of that month and everything that follows from them (refunds, alerts, disputes, even when they happen up to 120 days later). Merchants are generated once, for the whole window, before the first month; balances are calculated once, after the last month, from all the other tables. Each result is saved as a Delta table in the `landing` schema (`generator_<entity>`). The sources then write their files one **arrival month** at a time, reading those tables. A file can hold events from several sale months (a March notification batch has disputes on sales from November to March), so files are written only after all the months are generated, and each file is written exactly once.
+**Generating month by month.** The business rules run one **sale month** at a time: payments of that month and everything that follows from them (refunds, alerts, disputes, even when they happen up to 120 days later). Merchants are generated once, for the whole window, before the first month; balances are calculated once, after the last month, from all the other tables. Each step's result is saved as a Delta table in the `landing` schema (`generator_<entity>`). A sale month needs only the merchant tables, so a partial run can rebuild some months alone, then the balances and files. The sources then write their files one **arrival month** at a time, reading those tables. A file can hold events from several sale months (a March notification batch has disputes on sales from November to March), so files are written only after all the months are generated, and each file is written exactly once.
 
 ## Tasks
 
@@ -213,6 +214,6 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 
 **Phase D: running it**
 
-- [ ] **29. Orchestrator and entry point.** `orchestrator.py` and `__main__.py`: business rules by sale month into the `generator_` tables, then files by arrival month into `source_history`. Done when the test scenario runs end to end locally.
-- [ ] **30. Acceptance tests.** `tests/generator/test_acceptance.py`: every structural check in the [spec's acceptance checks](spec.md#acceptance-checks) (IDs, references, card data, payment paths, folders, reproducibility) on the test scenario. The metric targets need the full history, so they are checked in task 31.
+- [ ] **[29. Orchestrator and entry point](tasks/29-orchestrator-and-entry-point.md).** `orchestrator.py` and `__main__.py`: business rules by sale month into the `generator_` tables, then files by arrival month into `source_history`. Done when the test scenario runs end to end locally.
+- [ ] **30. Acceptance tests.** `tests/generator/test_acceptance.py`: every structural check in the [spec's acceptance checks](spec.md#acceptance-checks) (IDs, references, card data, payment paths, folders, reproducibility: a second full run writes identical files) on the test scenario. The metric targets need the full history, so they are checked in task 31.
 - [ ] **31. Generator job.** A job in the Asset Bundle that runs the generator on serverless compute, then a full run in dev. Done when the metric targets (M1 by month, M6, the M5 watch band, the written-off amount) are within ±10%, with the results recorded in its task file, and the [rule coverage command](../../../README.md#checks) for `SRC` lists no untested rule and no unknown ID. Rules tested in another component (for example SRC-6.3, tested by the silver dbt models) are listed in its task file as pending until that component tests them.

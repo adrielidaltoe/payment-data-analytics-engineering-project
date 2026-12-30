@@ -12,7 +12,7 @@ mid-month) and one drift plan.
 Tables that several tests share are saved with `save_table`, not with
 `cache()` (two tests are the exception, see `save_table`): Spark keeps memory
 for every query run over a cached table until the cache is cleared, and over
-the whole suite that outgrew the 2 GB driver (task 25b).
+the whole suite that outgrew a 2 GB driver (task 25b).
 """
 
 from collections.abc import Callable, Iterator, Mapping
@@ -379,13 +379,13 @@ def spark() -> Iterator[SparkSession]:
 
     The session runs in UTC, like the generated data, and uses few shuffle
     partitions because test DataFrames have only a handful of rows. Its driver
-    has a 2 GB heap: with Spark's default 1 GB, the whole run ran out of memory
-    (decision E of task 21).
+    has a 3 GB heap: with Spark's default 1 GB, the whole run ran out of memory
+    (decision E of task 21; raised from 2 GB in task 29).
     """
     session = (
         SparkSession.builder.master("local[2]")
         .appName("corvella-generator-tests")
-        .config("spark.driver.memory", "2g")
+        .config("spark.driver.memory", "3g")
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.shuffle.partitions", "2")
         .config("spark.ui.enabled", "false")
