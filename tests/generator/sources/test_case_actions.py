@@ -724,9 +724,7 @@ class TestCaseActionsSource:
         late files."""
         source_table = actions_source.build_source_table(sample_tables)
 
-        report = actions_source.summarize_source_table(
-            source_table, sample_tables["disputes"], sample_tables["dispute_rounds"]
-        )
+        report = actions_source.summarize_source_table(source_table, sample_tables)
 
         assert report.list_lines() == [
             "rows over the history: 29 (SRC-V.1 about 40,000 on the spec's window)",
@@ -749,6 +747,4 @@ class TestCaseActionsSource:
                 "rows were lost or added between the dispute rounds and the files"
             ),
         ):
-            actions_source.summarize_source_table(
-                source_table, sample_tables["disputes"], sample_tables["dispute_rounds"]
-            )
+            actions_source.summarize_source_table(source_table, sample_tables)

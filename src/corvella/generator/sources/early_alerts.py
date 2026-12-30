@@ -105,10 +105,12 @@ class EarlyAlertsSource(SourceGenerator):
 
     Example:
         alerts_source = factory.create("early_alerts")
-        source_table = alerts_source.build_source_table({"alerts": alerts})
-        alerts_source.summarize_source_table(source_table, alerts).write_to_log(
-            logger
+        generator_tables = {"alerts": alerts}
+        source_table = alerts_source.build_source_table(generator_tables)
+        report = alerts_source.summarize_source_table(
+            source_table, generator_tables
         )
+        report.write_to_log(logger)
     """
 
     def __init__(
@@ -148,7 +150,7 @@ class EarlyAlertsSource(SourceGenerator):
         return ("alerts",)
 
     def summarize_source_table(
-        self, source_table: DataFrame, alerts: DataFrame
+        self, source_table: DataFrame, generator_tables: Mapping[str, DataFrame]
     ) -> CountReport:
         """Count the source table's events against those arriving by `end_date`.
 
@@ -156,7 +158,7 @@ class EarlyAlertsSource(SourceGenerator):
 
         Args:
             source_table: The table `build_source_table` returned.
-            alerts: The alerts it was built from.
+            generator_tables: The generator's tables it was built from, by entity.
 
         Returns:
             The "early alerts source report": the rows, exact; SRC-V.1's volume
@@ -168,14 +170,16 @@ class EarlyAlertsSource(SourceGenerator):
 
         Raises:
             KeyError: If `source_table` lacks a column of `columns` or
-                `arrival_ts`, or `alerts` lacks a column the source reads.
+                `arrival_ts`, `generator_tables` the alerts, or the alerts
+                a column the source reads.
             TypeError: If one of those columns has another type.
             ValueError: If the source table's rows differ from the events
                 arriving by `end_date`.
         """
+        self._check_input_tables(generator_tables)
         self._check_column_types(source_table)
         check_column_type(source_table, ARRIVAL_COLUMN, TimestampType())
-        selected_events = self._select_source_table({"alerts": alerts})
+        selected_events = self._select_source_table(generator_tables)
         expected_row_count = self.arrival_policy.assign_arrival(selected_events).count()
         type_counts = {
             row.alert_type: row["count"]

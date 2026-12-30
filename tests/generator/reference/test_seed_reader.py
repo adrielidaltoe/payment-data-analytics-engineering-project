@@ -203,6 +203,24 @@ class TestSeedReader:
         with pytest.raises(KeyError, match=r"is missing the columns \['valid_to'\]"):
             SeedReader(tmp_path)
 
+    @pytest.mark.parametrize(
+        "file_name",
+        ["policy_thresholds.csv", "merchant_categories.csv", "reason_codes.csv"],
+    )
+    def test_get_digest_edited_file_changes_digest(
+        self, tmp_path: Path, file_name: str
+    ) -> None:
+        """The digest is the same for the same files, and changes with any of them."""
+        write_thresholds_seed(tmp_path, VALID_THRESHOLD_LINE)
+        first_digest = SeedReader(tmp_path).get_digest()
+        assert SeedReader(tmp_path).get_digest() == first_digest
+
+        seed_path = tmp_path / file_name
+        seed_text = seed_path.read_text(encoding="utf-8")
+        seed_path.write_text(seed_text.replace("2020", "2021") + "\n", encoding="utf-8")
+
+        assert SeedReader(tmp_path).get_digest() != first_digest
+
     def test_get_merchant_categories_reads_real_seed(
         self, real_seeds: SeedReader
     ) -> None:

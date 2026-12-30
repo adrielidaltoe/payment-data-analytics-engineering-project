@@ -17,6 +17,7 @@ from pyspark.sql.types import (
 
 from corvella.generator.arrival_policy import HourlyFiles
 from corvella.generator.core.calendar import BusinessCalendar
+from corvella.generator.core.count_report import CountReport
 from corvella.generator.data_traps import DataQualityTrap, DuplicateResend
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
@@ -83,6 +84,12 @@ class FakeEventSource(SourceGenerator):
     ) -> DataFrame:
         """Select the chosen columns of the `events` table."""
         return generator_tables["events"].select(*self._selected_columns)
+
+    def summarize_source_table(
+        self, source_table: DataFrame, generator_tables: Mapping[str, DataFrame]
+    ) -> CountReport:
+        """Not used by these tests."""
+        raise NotImplementedError
 
 
 class RecordingTrap(DataQualityTrap):

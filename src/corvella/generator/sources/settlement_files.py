@@ -165,12 +165,12 @@ class SettlementFilesSource(SourceGenerator):
 
     Example:
         settlement_source = factory.create("settlement_files")
-        source_table = settlement_source.build_source_table(
-            {"payments": payments, "refunds": refunds}
+        generator_tables = {"payments": payments, "refunds": refunds}
+        source_table = settlement_source.build_source_table(generator_tables)
+        report = settlement_source.summarize_source_table(
+            source_table, generator_tables
         )
-        settlement_source.summarize_source_table(
-            source_table, payments, refunds
-        ).write_to_log(logger)
+        report.write_to_log(logger)
     """
 
     def __init__(
@@ -220,7 +220,7 @@ class SettlementFilesSource(SourceGenerator):
         return ("payments", "refunds")
 
     def summarize_source_table(
-        self, source_table: DataFrame, payments: DataFrame, refunds: DataFrame
+        self, source_table: DataFrame, generator_tables: Mapping[str, DataFrame]
     ) -> CountReport:
         """Count the source table's lines, adjustments and late files.
 
@@ -228,8 +228,7 @@ class SettlementFilesSource(SourceGenerator):
 
         Args:
             source_table: The table `build_source_table` returned.
-            payments: The payments it was built from.
-            refunds: The refunds it was built from.
+            generator_tables: The generator's tables it was built from, by entity.
 
         Returns:
             The "settlement files source report": the rows, exact against the
@@ -249,11 +248,10 @@ class SettlementFilesSource(SourceGenerator):
             ValueError: If the source table's rows differ from the lines
                 arriving by `end_date`.
         """
+        self._check_input_tables(generator_tables)
         self._check_column_types(source_table)
         check_column_type(source_table, ARRIVAL_COLUMN, TimestampType)
-        selected_lines = self._select_source_table(
-            {"payments": payments, "refunds": refunds}
-        )
+        selected_lines = self._select_source_table(generator_tables)
         expected_row_count = self.arrival_policy.assign_arrival(selected_lines).count()
         is_late = F.to_date(F.col(ARRIVAL_COLUMN)) > F.col(SETTLEMENT_TIME_COLUMN)
         totals = source_table.agg(

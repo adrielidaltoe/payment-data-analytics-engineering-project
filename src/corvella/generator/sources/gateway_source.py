@@ -58,10 +58,12 @@ class GatewaySource(SourceGenerator):
 
     Example:
         captures_source = factory.create("gateway_captures")
-        source_table = captures_source.build_source_table({"payments": payments})
-        captures_source.summarize_source_table(source_table, payments).write_to_log(
-            logger
+        generator_tables = {"payments": payments}
+        source_table = captures_source.build_source_table(generator_tables)
+        report = captures_source.summarize_source_table(
+            source_table, generator_tables
         )
+        report.write_to_log(logger)
     """
 
     SOURCE_NAME: ClassVar[str]
@@ -166,7 +168,7 @@ class GatewaySource(SourceGenerator):
         return (self.id_column,)
 
     def summarize_source_table(
-        self, source_table: DataFrame, input_table: DataFrame
+        self, source_table: DataFrame, generator_tables: Mapping[str, DataFrame]
     ) -> CountReport:
         """Count the source table's rows, resent copies and late files.
 
@@ -174,7 +176,7 @@ class GatewaySource(SourceGenerator):
 
         Args:
             source_table: The table `build_source_table` returned.
-            input_table: The table it was built from, such as the payments.
+            generator_tables: The generator's tables it was built from, by entity.
 
         Returns:
             The "<source name> source report", such as "gateway captures source
@@ -192,16 +194,18 @@ class GatewaySource(SourceGenerator):
         files arriving by `end_date`.
 
         Raises:
-            KeyError: If `source_table` or `input_table` lacks a column the
-                source reads, or `source_table` lacks `arrival_ts`.
+            KeyError: If `generator_tables` lacks the input table, `source_table`
+                or the input table lacks a column the source reads, or
+                `source_table` lacks `arrival_ts`.
             TypeError: If one of those columns has another type.
             ValueError: If the source table's original rows differ from the
                 events whose file arrives by `end_date`.
         """
+        self._check_input_tables(generator_tables)
         self._check_column_types(source_table)
         check_column_type(source_table, ARRIVAL_COLUMN, TimestampType)
         input_entity = self.input_entities[0]
-        selected_events = self._select_source_table({input_entity: input_table})
+        selected_events = self._select_source_table(generator_tables)
         expected_row_count = self.arrival_policy.assign_arrival(selected_events).count()
         source_counts = self._late_file_policy.count_files(source_table, self.id_column)
         rows_check = build_exact_count_check(

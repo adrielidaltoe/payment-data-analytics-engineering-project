@@ -167,12 +167,12 @@ class CaseActionsSource(SourceGenerator):
 
     Example:
         actions_source = factory.create("case_actions")
-        source_table = actions_source.build_source_table(
-            {"disputes": disputes, "dispute_rounds": dispute_rounds}
+        generator_tables = {"disputes": disputes, "dispute_rounds": dispute_rounds}
+        source_table = actions_source.build_source_table(generator_tables)
+        report = actions_source.summarize_source_table(
+            source_table, generator_tables
         )
-        actions_source.summarize_source_table(
-            source_table, disputes, dispute_rounds
-        ).write_to_log(logger)
+        report.write_to_log(logger)
     """
 
     def __init__(
@@ -214,7 +214,7 @@ class CaseActionsSource(SourceGenerator):
         return ("disputes", "dispute_rounds")
 
     def summarize_source_table(
-        self, source_table: DataFrame, disputes: DataFrame, dispute_rounds: DataFrame
+        self, source_table: DataFrame, generator_tables: Mapping[str, DataFrame]
     ) -> CountReport:
         """Count the source table's actions and late files.
 
@@ -223,8 +223,7 @@ class CaseActionsSource(SourceGenerator):
 
         Args:
             source_table: The table `build_source_table` returned.
-            disputes: The disputes it was built from.
-            dispute_rounds: The rounds it was built from.
+            generator_tables: The generator's tables it was built from, by entity.
 
         Returns:
             The "case actions source report": the rows, exact against the
@@ -244,9 +243,9 @@ class CaseActionsSource(SourceGenerator):
             ValueError: If the source table's rows differ from the actions
                 arriving by `end_date`.
         """
+        self._check_input_tables(generator_tables)
         self._check_column_types(source_table)
         check_column_type(source_table, ARRIVAL_COLUMN, TimestampType())
-        generator_tables = {"disputes": disputes, "dispute_rounds": dispute_rounds}
         selected_actions = self._select_source_table(generator_tables)
         expected_row_count = self.arrival_policy.assign_arrival(selected_actions).count()
         file_counts = self._late_file_policy.count_files(source_table, "action_id")

@@ -236,7 +236,9 @@ class TestGatewaySource:
         payments = make_captures(make_table, [("cap_1", "2026-08-14 19:48:12")])
         source_table = events_source.build_source_table({"payments": payments})
 
-        report = events_source.summarize_source_table(source_table, payments)
+        report = events_source.summarize_source_table(
+            source_table, {"payments": payments}
+        )
 
         assert report.title == "gateway test events source report"
         assert report.info_lines == (

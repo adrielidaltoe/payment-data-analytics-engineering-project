@@ -263,7 +263,7 @@ class TestGatewayCapturesSource:
         row_count = month_source_table.count()
 
         report = captures_source.summarize_source_table(
-            month_source_table, month_payment_paths
+            month_source_table, {"payments": month_payment_paths}
         )
 
         rows_check, resent_check, late_files_check = report.count_checks

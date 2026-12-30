@@ -347,7 +347,9 @@ class TestEarlyAlertsSource:
         alert_count = month_alerts.count()
         refunded_count = month_alerts.where(F.col("outcome") == "refunded").count()
 
-        report = alerts_source.summarize_source_table(month_source_table, month_alerts)
+        report = alerts_source.summarize_source_table(
+            month_source_table, {"alerts": month_alerts}
+        )
 
         (rows_check,) = report.count_checks
         assert report.title == "early alerts source report"
@@ -380,7 +382,7 @@ class TestEarlyAlertsSource:
                 "rows were lost or added between the alerts and the files"
             ),
         ):
-            alerts_source.summarize_source_table(source_table, month_alerts)
+            alerts_source.summarize_source_table(source_table, {"alerts": month_alerts})
 
     def test_summarize_source_table_missing_arrival_raises_error(
         self,
@@ -390,7 +392,7 @@ class TestEarlyAlertsSource:
     ) -> None:
         with pytest.raises(KeyError, match="the table has no arrival_ts column"):
             alerts_source.summarize_source_table(
-                month_source_table.drop(ARRIVAL_COLUMN), month_alerts
+                month_source_table.drop(ARRIVAL_COLUMN), {"alerts": month_alerts}
             )
 
 

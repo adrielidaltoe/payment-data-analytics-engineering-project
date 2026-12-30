@@ -443,7 +443,9 @@ class TestMerchantsSource:
     ) -> None:
         """SRC-V.1: the report counts the rows against the versions arriving by
         end_date, and shows the spec's volume."""
-        report = merchants_source.summarize_source_table(spec_source_table, spec_versions)
+        report = merchants_source.summarize_source_table(
+            spec_source_table, {"merchant_versions": spec_versions}
+        )
 
         assert report.title == "merchants source report"
         assert report.list_lines() == [
@@ -471,7 +473,8 @@ class TestMerchantsSource:
             match=re.escape(f"the source table's rows: 1, expected 2; {SOURCE_REASON}"),
         ):
             merchants_source.summarize_source_table(
-                source_table.where(F.col("merchant_id") == "mer_00412"), versions
+                source_table.where(F.col("merchant_id") == "mer_00412"),
+                {"merchant_versions": versions},
             )
 
     def test_summarize_source_table_missing_extract_date_raises_error(
@@ -487,5 +490,5 @@ class TestMerchantsSource:
 
         with pytest.raises(KeyError, match="the table has no extract_date column"):
             merchants_source.summarize_source_table(
-                source_table, versions.drop("extract_date")
+                source_table, {"merchant_versions": versions.drop("extract_date")}
             )

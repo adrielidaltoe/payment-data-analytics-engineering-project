@@ -289,7 +289,7 @@ class TestGatewayRefundsSource:
         row_count = month_source_table.count()
 
         report = refunds_source.summarize_source_table(
-            month_source_table, month_all_refunds
+            month_source_table, {"refunds": month_all_refunds}
         )
 
         rows_check, resent_check, _ = report.count_checks

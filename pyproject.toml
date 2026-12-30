@@ -90,7 +90,10 @@ testpaths = ["tests"]
 # isn't a rule that was tested (see README, Checks).
 # importlib: test files in different folders may share a name, as
 # business_rules/test_merchants.py and sources/test_merchants.py do.
-addopts = "-ra --import-mode=importlib --cov=corvella"
+# The end-to-end tests take about 10 minutes, so a plain `pytest` leaves them out;
+# `pytest -m end_to_end` runs only them, as their own CI job does.
+addopts = "-ra --import-mode=importlib --cov=corvella --strict-markers -m 'not end_to_end'"
+markers = ["end_to_end: runs the whole generator on a tiny scenario; slow"]
 
 [tool.coverage.report]
 show_missing = true

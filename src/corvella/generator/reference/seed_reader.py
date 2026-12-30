@@ -7,6 +7,7 @@ dispute reason codes, by reason category).
 """
 
 import csv
+import hashlib
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -138,6 +139,14 @@ class SeedReader:
             seeds_folder / CATEGORIES_FILE_NAME
         )
         self._reason_codes = _read_reason_codes(seeds_folder / REASON_CODES_FILE_NAME)
+        self._digest = _calculate_digest(seeds_folder)
+
+    def get_digest(self) -> str:
+        """Return a fingerprint of the seed files, which changes with any edit to them.
+
+        Two readers with the same digest give the same values.
+        """
+        return self._digest
 
     def get_merchant_categories(self) -> tuple[MerchantCategory, ...]:
         """Return the rows of the `merchant_categories` seed, in file order."""
@@ -198,6 +207,25 @@ class SeedReader:
         if value != value.to_integral_value():
             raise ValueError(f"threshold {name!r} must be a whole number, got {value}")
         return int(value)
+
+
+def _calculate_digest(seeds_folder: Path) -> str:
+    """Calculate the SHA-256 of the three seed files together.
+
+    Args:
+        seeds_folder: Folder holding the seed CSV files.
+
+    Returns:
+        The digest, as 64 hexadecimal digits.
+    """
+    seeds_hash = hashlib.sha256()
+    for file_name in (THRESHOLDS_FILE_NAME, CATEGORIES_FILE_NAME, REASON_CODES_FILE_NAME):
+        # Each file's own digest has a fixed length, so where one file ends and
+        # the next starts can't be confused.
+        seeds_hash.update(
+            hashlib.sha256((seeds_folder / file_name).read_bytes()).digest()
+        )
+    return seeds_hash.hexdigest()
 
 
 def _group_rows_by_name(rows: list[_ThresholdRow]) -> dict[str, list[_ThresholdRow]]:

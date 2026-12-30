@@ -16,6 +16,7 @@ from corvella.generator.arrival_policy import (
 from corvella.generator.business_rules.alerts import ALERT_BATCH_HOURS
 from corvella.generator.business_rules.disputes import DISPUTE_BATCH_HOURS
 from corvella.generator.core.calendar import BusinessCalendar
+from corvella.generator.core.count_report import CountReport
 from corvella.generator.data_traps import DuplicateResend
 from corvella.generator.scenario import GenerationScenario
 from corvella.generator.sources.base import SourceGenerator
@@ -94,6 +95,12 @@ class NamedSource(SourceGenerator):
     def _select_source_table(
         self, generator_tables: Mapping[str, DataFrame]
     ) -> DataFrame:
+        """Not used by these tests."""
+        raise NotImplementedError
+
+    def summarize_source_table(
+        self, source_table: DataFrame, generator_tables: Mapping[str, DataFrame]
+    ) -> CountReport:
         """Not used by these tests."""
         raise NotImplementedError
 

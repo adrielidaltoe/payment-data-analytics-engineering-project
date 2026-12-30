@@ -413,7 +413,7 @@ class TestGatewayAuthorizationsSource:
         row_count = month_source_table.count()
 
         report = authorizations_source.summarize_source_table(
-            month_source_table, month_payment_paths
+            month_source_table, {"payments": month_payment_paths}
         )
 
         rows_check, resent_check, late_files_check = report.count_checks
@@ -448,7 +448,9 @@ class TestGatewayAuthorizationsSource:
             ValueError,
             match=re.escape(f"the source table's rows: 1, expected 2; {SOURCE_REASON}"),
         ):
-            exact_source.summarize_source_table(source_table_missing_row, payments)
+            exact_source.summarize_source_table(
+                source_table_missing_row, {"payments": payments}
+            )
 
     def test_summarize_source_table_missing_arrival_raises_error(
         self,
@@ -461,7 +463,7 @@ class TestGatewayAuthorizationsSource:
 
         with pytest.raises(KeyError, match="the table has no arrival_ts column"):
             exact_source.summarize_source_table(
-                source_table.drop(ARRIVAL_COLUMN), payments
+                source_table.drop(ARRIVAL_COLUMN), {"payments": payments}
             )
 
     def test_build_source_table_missing_column_raises_error(
