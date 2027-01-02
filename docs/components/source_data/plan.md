@@ -52,7 +52,7 @@ flowchart TD
     subgraph running["Phase D: running it"]
         job["31 · generator job (Asset Bundle)"]
         orchestrator["29 · orchestrator + entry point<br/>1: business rules, by sale month<br/>2: sources, by arrival month"]
-        acceptance["30 · acceptance tests"]
+        quality["30 · data quality checks"]
     end
 
     config --> settings
@@ -76,7 +76,7 @@ flowchart TD
     base -.-> source_list
 
     job -. runs .-> orchestrator
-    acceptance -. checks .-> files
+    quality -. checks .-> files
 
     %% Invisible links that only place the boxes: Phase B on the row of Phase A,
     %% Phase D under Phase B. The spacer is an empty node beside the inputs, so the
@@ -86,8 +86,8 @@ flowchart TD
     spacer ~~~ settings
     spacer ~~~ writers & arrival & traps
     base ~~~ job
-    job ~~~ acceptance
-    orchestrator ~~~ acceptance
+    job ~~~ quality
+    orchestrator ~~~ quality
 ```
 
 ## Code layout
@@ -99,6 +99,7 @@ src/corvella/generator/
 ├── scenario.py              GenerationScenario (frozen), SaleMonth
 ├── orchestrator.py          GenerationRun: full and partial runs of the business rules, then the source generators
 ├── table_store.py           TableStore: saves and reads the run's tables (Unity Catalog, or local folders)
+├── data_quality_checks.py  DataQualityChecker: looks for rows of the written files that break a rule
 ├── core/
 │   ├── random_value_generator.py  RandomValueGenerator: random values from a hash of (key, seed, salt)
 │   ├── identifiers.py       IdFactory: prefixed IDs, capture batch IDs, acquirer references
@@ -153,7 +154,7 @@ src/corvella/generator/
 tests/generator/
 ├── conftest.py              local SparkSession, the small test scenario and the hand-made sale month
 ├── core/, reference/, business_rules/, sources/   one test file per module
-└── test_acceptance.py       the spec's acceptance checks, on the test scenario
+└── test_data_quality_checks.py  the spec's data quality checks, on a tiny run and on planted defects
 ```
 
 **Two layers.** A fact usually shows up in several sources. One payment appears in the authorization, capture and settlement files, and later in a dispute notification and the case actions. `business_rules/` decides each fact once and keeps the result as an internal table per entity (merchants, payments, refunds, alerts, disputes, balances), including hidden facts that no file shows, such as a merchant's drift factor. `sources/` only projects those tables into each source's columns and delivers them: file schedule, lateness, traps and format. Business rules live in the first layer, delivery rules in the second.
@@ -215,5 +216,5 @@ Inside the business rules, each generation rule is a `DataFrame -> DataFrame` fu
 **Phase D: running it**
 
 - [x] **[29. Orchestrator and entry point](tasks/29-orchestrator-and-entry-point.md).** `orchestrator.py` and `__main__.py`: business rules by sale month into the `generator_` tables, then files by arrival month into `source_history`. Done when the test scenario runs end to end locally.
-- [ ] **30. Acceptance tests.** `tests/generator/test_acceptance.py`: every structural check in the [spec's acceptance checks](spec.md#acceptance-checks) (IDs, references, card data, payment paths, folders, reproducibility: a second full run writes identical files) on the test scenario. The metric targets need the full history, so they are checked in task 31.
-- [ ] **31. Generator job.** A job in the Asset Bundle that runs the generator on serverless compute, then a full run in dev. Done when the metric targets (M1 by month, M6, the M5 watch band, the written-off amount) are within ±10%, with the results recorded in its task file, and the [rule coverage command](../../../README.md#checks) for `SRC` lists no untested rule and no unknown ID. Rules tested in another component (for example SRC-6.3, tested by the silver dbt models) are listed in its task file as pending until that component tests them.
+- [x] **[30. Data quality checks](tasks/30-data-quality-checks.md).** `data_quality_checks.py`: every structural check in the [spec's data quality checks](spec.md#data-quality-checks) (IDs, references, card data, payment paths, folders), run on the files. `tests/generator/test_data_quality_checks.py` runs them on the tiny end-to-end run and on a hand-made history with planted defects, and checks that a second full run writes identical files; they also run once by hand on the test scenario. The metric targets need the full history, so they are checked in task 31.
+- [ ] **31. Generator job.** A job in the Asset Bundle that runs the generator on serverless compute, then a full run in dev. The data quality checks run on the full history after it is generated, and the job fails if a rule is broken. Done when that report passes, the metric targets (M1 by month, M6, the M5 watch band, the written-off amount) are within ±10%, with the results recorded in its task file, and the [rule coverage command](../../../README.md#checks) for `SRC` lists no untested rule and no unknown ID. Rules tested in another component (for example SRC-6.3, tested by the silver dbt models) are listed in its task file as pending until that component tests them.

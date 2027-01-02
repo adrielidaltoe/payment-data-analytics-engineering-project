@@ -45,7 +45,7 @@ jobs:
           JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
 
   # The whole generator on a tiny scenario. A job of its own, so it runs at the
-  # same time as the unit tests instead of adding its 10 minutes to theirs.
+  # same time as the unit tests instead of adding its time to theirs.
   end-to-end:
     name: Generator end-to-end tests
     runs-on: ubuntu-latest

@@ -15,7 +15,10 @@ for every query run over a cached table until the cache is cleared, and over
 the whole suite that outgrew a 2 GB driver (task 25b).
 """
 
+import hashlib
+import logging
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -38,8 +41,10 @@ from corvella.generator.business_rules.payment_volume import (
 from corvella.generator.business_rules.payments import PaymentBuilder
 from corvella.generator.business_rules.refunds import RefundBuilder
 from corvella.generator.core.calendar import BusinessCalendar
+from corvella.generator.orchestrator import GenerationRun
 from corvella.generator.reference.seed_reader import ReasonCode, SeedReader
 from corvella.generator.scenario import GenerationScenario, SaleMonth
+from corvella.generator.table_store import FolderTableStore
 
 MONTH_SCENARIO = GenerationScenario(
     start_date=date(2024, 11, 1),
@@ -88,6 +93,66 @@ TableMaker = Callable[[Mapping[str, DataType], list[dict[str, Any]]], DataFrame]
 
 TableSaver = Callable[[DataFrame], DataFrame]
 """Computes a table once and returns it with its rows saved (`localCheckpoint`)."""
+
+
+TINY_SCENARIO = GenerationScenario(
+    start_date=date(2026, 10, 1),
+    end_date=date(2026, 10, 31),
+    scale=0.0005,
+    seed=42,
+    dispute_window_days=61,
+)
+"""One month and the shortest dispute window: payments from 1 August, three
+sale months, about 20 merchants."""
+
+RunMaker = Callable[..., tuple[GenerationRun, FolderTableStore]]
+
+
+@dataclass(frozen=True)
+class CompletedRun:
+    """A finished full run of the tiny scenario.
+
+    Attributes:
+        generation_run: The run, to rebuild months with.
+        table_store: Its tables.
+        source_history_folder: Its files.
+        file_digests: Each file's SHA-256 after the full run, by relative path.
+        messages: The lines it logged.
+    """
+
+    generation_run: GenerationRun
+    table_store: FolderTableStore
+    source_history_folder: Path
+    file_digests: dict[str, str]
+    messages: tuple[str, ...]
+
+    def digest_files(self) -> dict[str, str]:
+        """Map each file, by relative path, to its SHA-256 as it is now."""
+        return digest_files(self.source_history_folder)
+
+
+class ListHandler(logging.Handler):
+    """Keeps the messages logged."""
+
+    def __init__(self) -> None:
+        """Create the handler with no message."""
+        super().__init__()
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Keep the record's message."""
+        self.messages.append(record.getMessage())
+
+
+def digest_files(folder: Path) -> dict[str, str]:
+    """Map each file under a folder, by relative path, to its SHA-256."""
+    return {
+        str(file_path.relative_to(folder)): hashlib.sha256(
+            file_path.read_bytes()
+        ).hexdigest()
+        for file_path in sorted(folder.rglob("*"))
+        if file_path.is_file()
+    }
 
 
 def make_month_merchant_days(spark: SparkSession, sale_month: SaleMonth) -> DataFrame:
@@ -399,3 +464,57 @@ def spark() -> Iterator[SparkSession]:
 def repository_root() -> Path:
     """Return the repository's root folder, to read the real config and seed files."""
     return Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(scope="session")
+def make_run(spark: SparkSession, repository_root: Path) -> RunMaker:
+    """Return a function that makes a run whose tables and files go under a folder."""
+
+    def make(
+        folder: Path,
+        scenario: GenerationScenario = TINY_SCENARIO,
+        logger: logging.Logger | None = None,
+    ) -> tuple[GenerationRun, FolderTableStore]:
+        table_store = FolderTableStore(spark, folder / "tables")
+        (folder / "source_history").mkdir(exist_ok=True)
+        generation_run = GenerationRun(
+            scenario,
+            BusinessCalendar(spark),
+            SeedReader(repository_root / "dbt" / "seeds"),
+            table_store,
+            folder / "source_history",
+            logger or logging.getLogger("generator_tests"),
+        )
+        return generation_run, table_store
+
+    return make
+
+
+@pytest.fixture(scope="session")
+def tiny_scenario() -> GenerationScenario:
+    """Return the settings of the end-to-end tests' run."""
+    return TINY_SCENARIO
+
+
+@pytest.fixture(scope="session")
+def completed_run(
+    make_run: RunMaker, tmp_path_factory: pytest.TempPathFactory
+) -> CompletedRun:
+    """Do the tiny scenario's full run once, for every test that reads it.
+
+    A test may run it again, but must leave the same files.
+    """
+    folder = tmp_path_factory.mktemp("tiny_run")
+    handler = ListHandler()
+    logger = logging.Logger("tiny_run", logging.INFO)
+    logger.addHandler(handler)
+    generation_run, table_store = make_run(folder, logger=logger)
+    generation_run.run()
+    source_history_folder = folder / "source_history"
+    return CompletedRun(
+        generation_run,
+        table_store,
+        source_history_folder,
+        digest_files(source_history_folder),
+        tuple(handler.messages),
+    )

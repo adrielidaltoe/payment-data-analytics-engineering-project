@@ -133,7 +133,7 @@ uv run ruff format --check . # formatting
 uv run mypy                  # types of src/, strict
 uv run sqlfluff lint dbt      # SQL style of the dbt models
 uv run pytest                # unit tests, with a coverage report
-uv run pytest -m end_to_end  # the whole generator on a tiny scenario (about 10 minutes)
+uv run pytest -m end_to_end  # the whole generator on a tiny scenario (about 17 minutes)
 ```
 
 pytest prints the coverage of `src/corvella`: the share of lines the tests ran, and the line numbers no test reached. There is no minimum percentage. In PySpark, one line can hold several cases (for example `F.when(...).otherwise(...)`), and coverage counts the line as covered once it runs, even if the test data reaches only one case. So the report finds untested code, and each generation rule still needs test rows for every one of its cases.
